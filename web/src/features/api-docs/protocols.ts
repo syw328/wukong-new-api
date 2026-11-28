@@ -80,6 +80,7 @@ export function protocolGuides(
       auth: 'Authorization: Bearer $PLATFORM_API_KEY',
       notes: [
         'For OpenAI SDKs, use the Base URL above including /v1. Do not add /v1 twice. Keep keys out of browser code and public repositories.',
+        'Disconnecting does not cancel a request that was already accepted: the reply is still read to its end and billed by actual usage.',
       ],
       curl: `curl --fail-with-body "${base}/chat/completions" \\\n  -H "Authorization: Bearer $PLATFORM_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model: chat, messages: [{ role: 'user', content: 'Hello' }] })}'`,
       python: `import os\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=os.environ["PLATFORM_API_KEY"], base_url=${JSON.stringify(base)})\nstream = client.chat.completions.create(\n    model=${JSON.stringify(chat)},\n    messages=[{"role": "user", "content": "Hello"}],\n    stream=True,\n)\nfor chunk in stream:\n    if chunk.choices and chunk.choices[0].delta.content:\n        print(chunk.choices[0].delta.content, end="", flush=True)`,
@@ -94,6 +95,7 @@ export function protocolGuides(
       notes: [
         'Requests follow the chat routing of your key. Routes with native Responses support keep inputs, reasoning, tools and stream events; other chat routes are converted to Chat Completions by the gateway.',
         'Codex needs a native Responses route. CC Switch only offers Codex the models that have one.',
+        'Disconnecting does not cancel a request that was already accepted: the reply is still read to its end and billed by actual usage.',
       ],
       curl: `curl --fail-with-body "${base}/responses" \\\n  -H "Authorization: Bearer $PLATFORM_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model: responses, input: 'Hello' })}'`,
       python: `import os\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=os.environ["PLATFORM_API_KEY"], base_url=${JSON.stringify(base)})\nresponse = client.responses.create(model=${JSON.stringify(responses)}, input="Hello")\nprint(response.output_text)`,
@@ -108,6 +110,7 @@ export function protocolGuides(
       notes: [
         'Anthropic SDKs and Claude Code take the Base URL without /v1 and append /v1/messages themselves.',
         'Use a model the Claude client list allows for your key; CC Switch can import it with one click.',
+        'Disconnecting does not cancel a request that was already accepted: the reply is still read to its end and billed by actual usage.',
       ],
       setup: {
         title: 'Claude Code',
