@@ -336,7 +336,7 @@ func InitResources() error {
 	model.InitOptionMap()
 
 	// 清理旧的磁盘缓存文件
-	common.CleanupOldCacheFiles()
+	common.StartDiskCacheCleanup()
 
 	// Initialize SQL Database
 	err = model.InitLogDB()

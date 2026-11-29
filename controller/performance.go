@@ -362,24 +362,12 @@ func getDiskCacheInfo() DiskCacheInfo {
 		Exists: false,
 	}
 
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return info
+	count, size, err := common.GetDiskCacheInfo()
+	if err == nil {
+		_, err = os.Stat(dir)
+		info.Exists = err == nil
+		info.FileCount = count
+		info.TotalSize = size
 	}
-
-	info.Exists = true
-	info.FileCount = 0
-	info.TotalSize = 0
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		info.FileCount++
-		if fileInfo, err := entry.Info(); err == nil {
-			info.TotalSize += fileInfo.Size()
-		}
-	}
-
 	return info
 }

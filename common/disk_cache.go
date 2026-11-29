@@ -30,21 +30,15 @@ func GetDiskCacheDir() string {
 	return filepath.Join(cachePath, diskCacheDir)
 }
 
-// EnsureDiskCacheDir 确保缓存目录存在
-func EnsureDiskCacheDir() error {
-	dir := GetDiskCacheDir()
-	return os.MkdirAll(dir, 0755)
-}
-
 // CreateDiskCacheFile 创建磁盘缓存文件
 // cacheType: 缓存类型（body/file）
 // 返回文件路径和文件句柄
 func CreateDiskCacheFile(cacheType DiskCacheType) (string, *os.File, error) {
-	if err := EnsureDiskCacheDir(); err != nil {
+	dir, err := writableCacheRun(GetDiskCacheDir())
+	if err != nil {
 		return "", nil, fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
-	dir := GetDiskCacheDir()
 	filename := fmt.Sprintf("%s-%s-%d.tmp", cacheType, uuid.New().String()[:8], time.Now().UnixNano())
 	filePath := filepath.Join(dir, filename)
 
@@ -101,66 +95,6 @@ func ReadDiskCacheFileString(filePath string) (string, error) {
 // RemoveDiskCacheFile 删除磁盘缓存文件
 func RemoveDiskCacheFile(filePath string) error {
 	return os.Remove(filePath)
-}
-
-// CleanupOldDiskCacheFiles 清理旧的缓存文件
-// maxAge: 文件最大存活时间
-// 注意：此函数只删除文件，不更新统计（因为无法知道每个文件的原始大小）
-func CleanupOldDiskCacheFiles(maxAge time.Duration) error {
-	dir := GetDiskCacheDir()
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil // 目录不存在，无需清理
-		}
-		return err
-	}
-
-	now := time.Now()
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		if now.Sub(info.ModTime()) > maxAge {
-			// 注意：后台清理任务删除文件时，由于无法得知原始 base64Size，
-			// 只能按磁盘文件大小扣减。这在目前 base64 存储模式下是准确的。
-			if err := os.Remove(filepath.Join(dir, entry.Name())); err == nil {
-				DecrementDiskFiles(info.Size())
-			}
-		}
-	}
-	return nil
-}
-
-// GetDiskCacheInfo 获取磁盘缓存目录信息
-func GetDiskCacheInfo() (fileCount int, totalSize int64, err error) {
-	dir := GetDiskCacheDir()
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, 0, nil
-		}
-		return 0, 0, err
-	}
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		fileCount++
-		totalSize += info.Size()
-	}
-	return fileCount, totalSize, nil
 }
 
 // ShouldUseDiskCache 判断是否应该使用磁盘缓存

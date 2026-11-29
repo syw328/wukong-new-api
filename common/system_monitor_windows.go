@@ -6,6 +6,8 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // GetDiskSpaceInfo 获取缓存目录所在磁盘的空间信息 (Windows)
@@ -47,4 +49,8 @@ func GetDiskSpaceInfo() DiskSpaceInfo {
 	}
 
 	return info
+}
+
+func lockCacheOwner(file *os.File) error {
+	return windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
 }

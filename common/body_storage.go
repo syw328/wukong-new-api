@@ -7,7 +7,6 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
-	"time"
 )
 
 // BodyStorage 请求体存储接口
@@ -368,10 +367,4 @@ func (r replayableBodyReader) NewReader() (io.ReadCloser, error) {
 // caller instead of allowing net/http to close it as the request body.
 func NewReplayableBodyReader(storage BodyStorage) ReplayableBody {
 	return replayableBodyReader{storage: storage}
-}
-
-// CleanupOldCacheFiles 清理旧的缓存文件（用于启动时清理残留）
-func CleanupOldCacheFiles() {
-	// 使用统一的缓存管理
-	CleanupOldDiskCacheFiles(5 * time.Minute)
 }
