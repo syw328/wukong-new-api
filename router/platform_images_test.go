@@ -391,6 +391,32 @@ func TestPlatformImageEditAcceptsReferenceURLs(t *testing.T) {
 	assert.Equal(t, []any{"https://example.com/ref.png"}, fixture.requests["gpt-image-2"]["params"].(map[string]any)["images"])
 }
 
+func TestPlatformSeedreamEditsHonorPublishedReferenceLimit(t *testing.T) {
+	fixture := newPlatformImageTest(t)
+	for _, count := range []int{10, 11} {
+		images := make([]string, count)
+		for i := range images {
+			images[i] = fmt.Sprintf("https://example.com/ref-%d.png", i)
+		}
+		body, err := common.Marshal(map[string]any{"model": "doubao-seedream-5-5-261028", "prompt": "combine", "image": images})
+		require.NoError(t, err)
+		request := httptest.NewRequest(http.MethodPost, "/v1/images/edits", bytes.NewReader(body))
+		request.Header.Set("Authorization", "Bearer imagesalice")
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		fixture.engine.ServeHTTP(response, request)
+		if count == 10 {
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			got := fixture.requests["doubao-seedream-5-5-261028"]["params"].(map[string]any)["images"]
+			assert.Equal(t, images[9], got.([]any)[9])
+		} else {
+			assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+		}
+	}
+	assert.Equal(t, 1, fixture.quotes)
+	assert.Equal(t, 1, fixture.submissions)
+}
+
 func TestPlatformImagesCompatibilityGeneratesSixModelsAndSettlesOnce(t *testing.T) {
 	fixture := newPlatformImageTest(t)
 	for index, item := range []struct {
@@ -473,6 +499,21 @@ func TestPlatformImagesCompatibilityForwardsSeedreamReferences(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, status, string(response))
 	assert.Equal(t, 3, fixture.quotes)
 	assert.Equal(t, 3, fixture.submissions)
+	for _, same := range []bool{true, false} {
+		other := references[1]
+		if same {
+			other = references[0]
+		}
+		dual, err := common.Marshal(map[string]any{"model": modelName, "prompt": "edit", "image": references[0], "images": []any{other}})
+		require.NoError(t, err)
+		status, _, _ := fixture.generate(t, string(dual), fmt.Sprintf("fixture-dual-%t", same), "imagesalice")
+		if same {
+			assert.Equal(t, http.StatusOK, status)
+		} else {
+			assert.Equal(t, http.StatusBadRequest, status)
+		}
+	}
+	assert.Equal(t, 4, fixture.submissions)
 }
 
 func TestPlatformImagesCompatibilityRejectsUnsafeRequestsAndPreservesOwnership(t *testing.T) {

@@ -4,6 +4,7 @@ package controller
 import (
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,7 +64,7 @@ func platformImageParameters(input map[string]any, model platformImageModel) (ma
 	_, nativeImageField := definitions["image"]
 	_, pluralImageField := definitions["images"]
 	acceptImageAlias := pluralImageField && !nativeImageField
-	if acceptImageAlias && input["image"] != nil && input["images"] != nil {
+	if acceptImageAlias && input["image"] != nil && input["images"] != nil && !reflect.DeepEqual(imageList(input["image"]), imageList(input["images"])) {
 		return nil, "", fmt.Errorf("Provide reference images in only one field")
 	}
 	for name, value := range input {
@@ -169,6 +170,14 @@ func platformImageParameters(input map[string]any, model platformImageModel) (ma
 		}
 	}
 	return params, format, nil
+}
+
+// JSON callers can use a single URL or a list. Compare both spellings without changing order.
+func imageList(value any) any {
+	if url, ok := value.(string); ok {
+		return []any{url}
+	}
+	return value
 }
 
 func (model platformImageModel) referenceLimit() int {

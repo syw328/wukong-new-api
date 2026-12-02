@@ -177,7 +177,11 @@ func PlatformImagesCompatibility(router http.Handler) gin.HandlerFunc {
 			}
 			format = selectedFormat
 			if edit != nil {
-				if maximum := published.Data.Models[index].referenceLimit(); maximum > 0 && maximum < len(edit.urls)+len(edit.files) {
+				maximum := published.Data.Models[index].referenceLimit()
+				if maximum <= 0 {
+					maximum = 8 // Existing edit limit when a catalog supplies no model-specific maximum.
+				}
+				if maximum < len(edit.urls)+len(edit.files) {
 					bridge.fail(c, 400, "invalid_request_error", "The selected model does not support this many reference images", "")
 					return
 				}

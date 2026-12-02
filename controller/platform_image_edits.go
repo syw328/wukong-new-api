@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	platformImageEditMaxReferences = 8
+	platformImageEditMaxReferences = 16
 	platformImageEditMaxFileBytes  = 10 << 20
 	platformImageEditMaxTotalBytes = 30 << 20
 )
