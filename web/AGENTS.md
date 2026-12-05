@@ -16,7 +16,7 @@
 
 ## 组件：先检索，再复用，最后才新增
 
-- 改 UI 前读项目 `shadcn-ui` 技能，用 `rg` 按用途和行为检索 `src/components/`、相关 `src/features/`，通用交互再查 `src/hooks/`；
+- 改 UI 前先跑 `bunx shadcn@latest info --json`（取框架、别名、base 和已装组件，作为导入与 API 的依据；官方用法见 https://ui.shadcn.com/docs），用 `rg` 按用途和行为检索 `src/components/`、相关 `src/features/`，通用交互再查 `src/hooks/`；
   读候选组件的实现、props 和实际调用处再定方案。查外部 registry 不能替代项目内检索。
 - 顺序：项目业务封装 → 扩展它的 props / 组合 / 兼容扩展 → `src/components/ui/` 基础组件组合 → 新增。只用了 `Button`、`AlertDialog`
   不算复用；已有 `CopyButton`、`ConfirmDialog` 这类封装覆盖的交互，不在 feature 里重新拼一套。文案、图标、尺寸、颜色或所在页面不同不是重写的理由。

@@ -67,7 +67,7 @@
 
 ## 前端
 
-改 `web/` 前读 [web/AGENTS.md](web/AGENTS.md) 和项目 `shadcn-ui` 技能：先在 `web/src/components/` 和相关 feature 里找现成组件，
+改 `web/` 前读 [web/AGENTS.md](web/AGENTS.md)：先在 `web/src/components/` 和相关 feature 里找现成组件，
 业务封装优先于基础组件；包管理和脚本用 `bun`；界面文案走 `i18next`，`web/src/i18n/locales/{lang}.json` 是以英文原文为键的扁平 JSON，
 组件里 `t('English key')`，同步用 `bun run i18n:sync`。
 
