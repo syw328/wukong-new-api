@@ -297,3 +297,72 @@ func TestPlatformNativeFramesAreUnchangedAndUsageIsMetered(t *testing.T) {
 	assert.Equal(t, 6, usage.TotalTokens)
 	assert.Equal(t, wire, recorder.Body.String())
 }
+
+func TestOpenAIChatStreamToClaudeMessages(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+
+	for _, tc := range []struct {
+		name, delta, finish, event string
+	}{
+		{"text", `{"content":"hello"}`, "stop", `"hello"`},
+		{"tool", `{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"lookup","arguments":"{}"}}]}`, "tool_calls", `"lookup"`},
+		{"empty", `{}`, "stop", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := "data: " + `{"id":"chat-1","choices":[{"index":0,"delta":` + tc.delta + `}]}` + "\n\n" +
+				"data: " + `{"choices":[{"index":0,"delta":{},"finish_reason":"` + tc.finish + `"}],"usage":{"prompt_tokens":8,"completion_tokens":2,"total_tokens":10}}` + "\n\ndata: [DONE]\n\n"
+			c, recorder, resp, _ := newResponsesChatTestContext(t, body, true)
+			c.Request.URL.Path = "/v1/messages"
+			info := relaycommon.GenRelayInfoClaude(c, &dto.ClaudeRequest{Stream: common.GetPointer(true)})
+			info.ChannelMeta = &relaycommon.ChannelMeta{UpstreamModelName: "claude-opus-5-5"}
+			info.DisablePing = true
+			usage, apiErr := OaiStreamHandler(c, info, resp)
+			if tc.event == "" {
+				require.NotNil(t, apiErr)
+				assert.Nil(t, usage)
+				return
+			}
+			require.Nil(t, apiErr)
+			require.NotNil(t, usage)
+			assert.Equal(t, 10, usage.TotalTokens)
+			requireOrderedSubstrings(t, recorder.Body.String(), tc.event, "event: message_stop")
+		})
+	}
+}
+
+func TestOpenAIStreamErrorStatus(t *testing.T) {
+	oldTimeout := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = oldTimeout })
+	for _, tc := range []struct {
+		payload string
+		status  int
+	}{
+		{`{"error":{"type":"upstream_request_rejected","message":"prompt is too long: 1153771 tokens > 1000000 maximum"}}`, http.StatusBadRequest},
+		{`{"error":{"code":"context_length_exceeded","message":"shorten the conversation"}}`, http.StatusBadRequest},
+		{`{"error":{"type":"server_error","message":"service unavailable"}}`, http.StatusBadGateway},
+	} {
+		c, _, resp, info := newResponsesChatTestContext(t, "data: "+tc.payload+"\n\ndata: [DONE]\n\n", true)
+		usage, apiErr := OaiStreamHandler(c, info, resp)
+		require.NotNil(t, apiErr)
+		assert.Equal(t, tc.status, apiErr.StatusCode)
+		assert.Nil(t, usage)
+	}
+}
+
+func TestCompletionStreamTextUsesUpstreamFormat(t *testing.T) {
+	for _, tc := range []struct {
+		mode  int
+		chunk string
+	}{
+		{relayconstant.RelayModeGemini, `{"choices":[{"delta":{"content":"hello"}}]}`},
+		{relayconstant.RelayModeCompletions, `{"choices":[{"text":"hello"}]}`},
+	} {
+		var text strings.Builder
+		var tools int
+		require.NoError(t, processTokenData(tc.mode, tc.chunk, &text, &tools))
+		assert.Equal(t, "hello", text.String())
+	}
+}

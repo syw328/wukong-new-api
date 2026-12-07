@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/types"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,30 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestClaudeRelayErrorBeforeAndAfterFirstFrame(t *testing.T) {
+	err := types.WithClaudeError(types.ClaudeError{Type: "invalid_request_error", Message: "prompt is too long"}, http.StatusBadRequest)
+	for _, started := range []bool{false, true} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
+		helper.SetEventStreamHeaders(c)
+		if started {
+			_, writeErr := c.Writer.WriteString(": ping\n\n")
+			require.NoError(t, writeErr)
+		}
+		writeClaudeRelayError(c, err)
+		if started {
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			assert.Contains(t, recorder.Body.String(), "event: error\n")
+			assert.Contains(t, recorder.Body.String(), `"type":"invalid_request_error"`)
+		} else {
+			assert.Equal(t, http.StatusBadRequest, recorder.Code)
+			assert.Contains(t, recorder.Result().Header.Get("Content-Type"), "application/json")
+			assert.JSONEq(t, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}`, recorder.Body.String())
+		}
+	}
+}
 
 func TestProcessChannelErrorUsesSnapshotWithoutLeakingChannelMetadata(t *testing.T) {
 	gin.SetMode(gin.TestMode)

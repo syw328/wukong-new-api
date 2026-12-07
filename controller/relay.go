@@ -106,10 +106,7 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			case types.RelayFormatOpenAIRealtime:
 				helper.WssError(c, ws, newAPIError.ToOpenAIError())
 			case types.RelayFormatClaude:
-				c.JSON(newAPIError.StatusCode, gin.H{
-					"type":  "error",
-					"error": newAPIError.ToClaudeError(),
-				})
+				writeClaudeRelayError(c, newAPIError)
 			default:
 				c.JSON(newAPIError.StatusCode, gin.H{
 					"error": newAPIError.ToOpenAIError(),
@@ -307,6 +304,17 @@ func addUsedChannel(c *gin.Context, channelId int) {
 	useChannel := c.GetStringSlice("use_channel")
 	useChannel = append(useChannel, fmt.Sprintf("%d", channelId))
 	c.Set("use_channel", useChannel)
+}
+
+func writeClaudeRelayError(c *gin.Context, apiErr *types.NewAPIError) {
+	response := dto.ClaudeResponse{Type: "error", Error: apiErr.ToClaudeError()}
+	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+		_ = helper.ClaudeData(c, response)
+		return
+	}
+	// The scanner sets SSE headers before the first byte is written.
+	c.Header("Content-Type", "application/json; charset=utf-8")
+	c.JSON(apiErr.StatusCode, response)
 }
 
 func fastTokenCountMetaForPricing(request dto.Request) *types.TokenCountMeta {

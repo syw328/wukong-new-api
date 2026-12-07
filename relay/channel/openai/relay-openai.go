@@ -145,7 +145,12 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			if upstreamError.Message == "" {
 				upstreamError.Message = "Upstream stream returned an error"
 			}
-			streamError = types.WithOpenAIError(*upstreamError, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+			status := http.StatusBadGateway
+			if upstreamError.Code == "context_length_exceeded" || upstreamError.Type == "context_length_exceeded" ||
+				strings.HasPrefix(strings.ToLower(upstreamError.Message), "prompt is too long:") {
+				status = http.StatusBadRequest
+			}
+			streamError = types.WithOpenAIError(*upstreamError, status, types.ErrOptionWithSkipRetry())
 			sr.Stop(streamError)
 			return
 		}
