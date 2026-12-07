@@ -278,6 +278,16 @@ func CountClaudeTokens(c *gin.Context) {
 	}
 
 	info := relaycommon.GenRelayInfoClaude(c, request)
+	if service.PlatformKeyRoutingEnabled() {
+		body, err := common.GetBodyStorage(c)
+		if err != nil {
+			writeClaudeRelayError(c, types.WithClaudeError(types.ClaudeError{Type: "invalid_request_error", Message: err.Error()}, http.StatusBadRequest))
+			return
+		}
+		relayPlatformRequest(c, "/v1/messages/count_tokens", common.NewReplayableBodyReader(body), body.Size(), "application/json", request.Model, "Platform token count unavailable")
+		return
+	}
+	c.Header("X-Token-Count-Source", "estimate")
 	inputTokens, err := service.CountRequestToken(c, request.GetTokenCountMeta(), info)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -307,6 +317,9 @@ func addUsedChannel(c *gin.Context, channelId int) {
 }
 
 func writeClaudeRelayError(c *gin.Context, apiErr *types.NewAPIError) {
+	if c.GetBool("platform_claude_error_forwarded") {
+		return
+	}
 	response := dto.ClaudeResponse{Type: "error", Error: apiErr.ToClaudeError()}
 	if c.Writer.Written() && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
 		_ = helper.ClaudeData(c, response)

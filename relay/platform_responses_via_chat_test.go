@@ -181,3 +181,72 @@ func TestNativeResponsesClientRecognisesCodexTurns(t *testing.T) {
 	assert.False(t, nativeResponsesClient(sdk, &dto.OpenAIResponsesRequest{Model: "gpt-5.6-sol",
 		Tools: json.RawMessage(`[{"type":"function","name":"lookup"}]`), ClientMetadata: json.RawMessage(`{"thread_id":"t"}`)}))
 }
+
+func TestPlatformClaudeNativeMessagesPreserveRequestAndSSE(t *testing.T) {
+	old := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = old })
+	body := `{"model":"claude-opus-5-5","max_tokens":512,"stream":true,"context_management":{"edits":[]},"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"call","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}}]}]}]}`
+	frames := "event: message_start\ndata: " + `{"type":"message_start","message":{"model":"claude-opus-5-5","usage":{"input_tokens":8,"cache_read_input_tokens":3,"output_tokens":0}}}` +
+		"\n\nevent: content_block_start\ndata: " + `{"type":"content_block_start","index":0,"content_block":{"type":"compaction","content":"summary"}}` +
+		"\n\nevent: message_delta\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"compaction"},"usage":{"output_tokens":2}}` +
+		"\n\nevent: message_stop\ndata: " + `{"type":"message_stop"}` + "\n\n"
+	for _, tc := range []struct {
+		name   string
+		status int
+		compat bool
+		reply  string
+	}{
+		{"complete", 200, false, frames}, {"interrupted", 200, false, strings.Split(frames, "event: message_stop")[0]},
+		{"stream error", 200, false, "event: error\ndata: " + `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}` + "\n\n"},
+		{"not supported before dispatch", 404, true, "{}"}, {"ordinary 404", 404, false, `{"type":"error","error":{"type":"not_found_error","message":"missing"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "/v1/messages", r.URL.Path)
+				assert.Equal(t, "2023-06-01", r.Header.Get("Anthropic-Version"))
+				assert.Equal(t, "compact-test", r.Header.Get("Anthropic-Beta"))
+				raw, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				assert.Equal(t, body, string(raw))
+				if tc.status == 200 {
+					w.Header().Set("Content-Type", "text/event-stream")
+				}
+				if tc.compat {
+					w.Header().Set("X-Platform-Messages-Compatibility", "chat")
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.reply)
+			}))
+			defer server.Close()
+			c, rec, info := platformResponsesContext(true, server.URL)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/messages?beta=true", strings.NewReader(body))
+			c.Request.Header.Set("Content-Type", "application/json")
+			c.Request.Header.Set("Anthropic-Beta", "compact-test")
+			info.RelayFormat = relaytypes.RelayFormatClaude
+			info.DisablePing = true
+			usage, err := platformClaudeMessages(c, info)
+			if tc.name == "complete" {
+				require.Nil(t, err)
+				require.NotNil(t, usage)
+				assert.Equal(t, 8, usage.PromptTokens)
+				assert.Equal(t, 2, usage.CompletionTokens)
+				assert.Equal(t, 3, usage.PromptTokensDetails.CachedTokens)
+				assert.Equal(t, frames, rec.Body.String())
+				return
+			}
+			assert.Nil(t, usage)
+			if tc.compat {
+				assert.Nil(t, err)
+				assert.False(t, c.Writer.Written())
+				return
+			}
+			require.NotNil(t, err)
+			assert.True(t, relaytypes.IsSkipRetryError(err))
+			if tc.name == "stream error" {
+				assert.True(t, c.GetBool("platform_claude_error_forwarded"))
+				assert.Equal(t, tc.reply, rec.Body.String())
+			}
+		})
+	}
+}

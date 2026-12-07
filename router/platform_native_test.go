@@ -571,3 +571,37 @@ func TestPlatformSkillsRelayWithoutAnyCredential(t *testing.T) {
 	assert.Equal(t, []string{"/v1/skills", "/v1/skills/SKILL.md", "/v1/skills/SKILL.md"}, paths)
 	assert.Empty(t, fixture.recorded())
 }
+
+func TestPortalMessagesCountForwardsRawInputAndOwnedKeyPolicy(t *testing.T) {
+	f := newPlatformNativeTest(t)
+	var ch model.Channel
+	require.NoError(t, model.DB.First(&ch, 1).Error)
+	require.NoError(t, ch.AddAbilities(model.DB))
+	f.reply = func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "2023-06-01", r.Header.Get("anthropic-version"))
+		assert.Equal(t, "compact-test", r.Header.Get("anthropic-beta"))
+		w.Header().Set("X-Token-Count-Source", "estimate")
+		_, _ = io.WriteString(w, `{"input_tokens":212}`)
+	}
+	body := `{"model":"chat-test","system":"rules","messages":[{"role":"user","content":"count me"}],"context_management":{"edits":[]}}`
+	send := func(token string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/v1/messages/count_tokens?beta=true", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("x-api-key", token)
+		r.Header.Set("anthropic-version", "2023-06-01")
+		r.Header.Set("anthropic-beta", "compact-test")
+		return f.send(r, token)
+	}
+	resp := send("sk-nativeowner")
+	require.Equal(t, 200, resp.Code, resp.Body.String())
+	assert.JSONEq(t, `{"input_tokens":212}`, resp.Body.String())
+	assert.Equal(t, "estimate", resp.Header().Get("X-Token-Count-Source"))
+	calls := f.recorded()
+	require.Len(t, calls, 1)
+	assert.Equal(t, "/v1/messages/count_tokens", calls[0].path)
+	assert.NotEmpty(t, calls[0].keyContext)
+	assert.Equal(t, sha256.Sum256([]byte(body)), calls[0].digest)
+	rejected := send("sk-nativeimageonly")
+	assert.Equal(t, 403, rejected.Code)
+	assert.Len(t, f.recorded(), 1)
+}

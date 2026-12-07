@@ -12,6 +12,7 @@ import (
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 )
 
@@ -148,6 +149,9 @@ func injectPlatformRelayHeaders(headers map[string]string, info *common.RelayInf
 	policy, err := service.PlatformKeyRoutingHeader(info.UserId, info.TokenId, info.OriginModelName)
 	if err != nil {
 		return err
+	}
+	if info.PlatformNativeWire && info.RelayFormat == types.RelayFormatClaude {
+		headers["X-Platform-Messages-Routing"] = "chat-compatible"
 	}
 	if info.PlatformResponsesMayConvert {
 		headers["X-Platform-Responses-Routing"] = "chat-compatible"

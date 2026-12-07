@@ -134,7 +134,7 @@ func copyPlatformJSONResponse(c *gin.Context, response *http.Response) error {
 	if len(data) > 8<<20 || common.Unmarshal(data, &payload) != nil || response.StatusCode >= 300 && response.StatusCode < 400 {
 		return errors.New("invalid platform JSON response")
 	}
-	for _, name := range []string{"Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"} {
+	for _, name := range []string{"X-Token-Count-Source", "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"} {
 		if value := response.Header.Get(name); value != "" {
 			c.Header(name, value)
 		}

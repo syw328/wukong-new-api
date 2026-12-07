@@ -84,6 +84,13 @@ func relayPlatformRequest(c *gin.Context, path string, body io.Reader, size int6
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}
+	if path == "/v1/messages/count_tokens" {
+		for _, name := range []string{"Anthropic-Version", "Anthropic-Beta"} {
+			if value := c.GetHeader(name); value != "" {
+				request.Header.Set(name, value)
+			}
+		}
+	}
 	if idempotencyKey := c.GetHeader("Idempotency-Key"); idempotencyKey != "" {
 		request.Header.Set("Idempotency-Key", idempotencyKey)
 	}

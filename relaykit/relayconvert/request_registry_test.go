@@ -734,3 +734,24 @@ func TestGeminiVideoPartsKeepTheirMediaTypeInChat(t *testing.T) {
 	require.NotNil(t, parts[3].GetVideoUrl())
 	assert.Equal(t, "https://example.com/uploads/video.mp4", parts[3].GetVideoUrl().Url)
 }
+
+func TestClaudeToolResultImagesKeepTheirModality(t *testing.T) {
+	req := &dto.ClaudeRequest{Model: "gpt-test", Messages: []dto.ClaudeMessage{
+		{Role: "user", Content: []dto.ClaudeMediaMessage{{Type: "tool_result", ToolUseId: "call_1", Content: []dto.ClaudeMediaMessage{
+			{Type: "text", Text: kitutil.GetPointer("result")},
+			{Type: "image", Source: &dto.ClaudeMessageSource{Type: "base64", MediaType: "image/png", Data: "aGVsbG8="}},
+		}}}},
+	}}
+	meta := req.GetTokenCountMeta()
+	require.Len(t, meta.Files, 1)
+	assert.NotContains(t, meta.CombineText, "aGVsbG8=")
+	result, err := ConvertRequest(nil, &convmeta.Values{}, types.RelayFormatOpenAI, req)
+	require.NoError(t, err)
+	msgs := result.Value.(*dto.GeneralOpenAIRequest).Messages
+	require.Len(t, msgs, 2)
+	assert.Equal(t, "result", msgs[0].StringContent())
+	assert.Equal(t, "user", msgs[1].Role)
+	parts := msgs[1].ParseContent()
+	require.Len(t, parts, 2)
+	assert.Equal(t, "data:image/png;base64,aGVsbG8=", parts[1].GetImageMedia().Url)
+}

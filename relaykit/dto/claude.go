@@ -330,9 +330,18 @@ func (c *ClaudeRequest) GetTokenCountMeta() *types.TokenCountMeta {
 					texts = append(texts, string(b))
 				}
 			case "tool_result":
-				if media.Content != nil {
-					b, _ := kitutil.Marshal(media.Content)
-					texts = append(texts, string(b))
+				if media.IsStringContent() {
+					texts = append(texts, media.GetStringContent())
+				} else {
+					for _, part := range media.ParseMediaContent() {
+						if part.Type == "image" {
+							if source := part.ToFileSource(); source != nil {
+								fileMeta = append(fileMeta, &types.FileMeta{FileType: types.FileTypeImage, Source: source})
+							}
+						} else {
+							texts = append(texts, part.GetJsonRowString())
+						}
+					}
 				}
 			}
 		}

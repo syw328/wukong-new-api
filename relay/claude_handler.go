@@ -9,6 +9,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/channel"
+	"github.com/QuantumNous/new-api/relay/channel/claude"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -27,6 +29,17 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 
 	if !ok {
 		return types.NewErrorWithStatusCode(fmt.Errorf("invalid request type, expected *dto.ClaudeRequest, got %T", info.Request), types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+
+	if channel.PlatformRelayChannel(info) && !info.IsChannelTest {
+		usage, apiErr := platformClaudeMessages(c, info)
+		if apiErr != nil {
+			return apiErr
+		}
+		if usage != nil {
+			service.PostTextConsumeQuota(c, info, usage, nil)
+			return nil
+		}
 	}
 
 	request, err := common.DeepCopy(claudeReq)
@@ -154,4 +167,39 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 
 	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), nil)
 	return nil
+}
+
+// The platform owns the actual model route. Only its explicit pre-dispatch response permits conversion.
+func platformClaudeMessages(c *gin.Context, info *relaycommon.RelayInfo) (*dto.Usage, *types.NewAPIError) {
+	storage, err := common.GetBodyStorage(c)
+	if err != nil {
+		return nil, types.NewError(err, types.ErrorCodeReadRequestBodyFailed, types.ErrOptionWithSkipRetry())
+	}
+	info.PlatformNativeWire = true
+	defer func() { info.PlatformNativeWire = false }()
+	adaptor := &claude.Adaptor{}
+	resp, err := channel.DoApiRequest(adaptor, c, info, common.NewReplayableBodyReader(storage))
+	if err != nil {
+		return nil, types.NewOpenAIError(err, types.ErrorCodeDoRequestFailed, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
+	}
+	if resp.StatusCode == http.StatusNotFound && resp.Header.Get("X-Platform-Messages-Compatibility") == "chat" {
+		resp.Body.Close()
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		for _, name := range []string{"X-Should-Retry", "Retry-After"} {
+			if value := resp.Header.Get(name); value != "" {
+				c.Header(name, value)
+			}
+		}
+		upstream := service.RelayErrorHandler(c.Request.Context(), resp, false).ToOpenAIError()
+		return nil, types.WithClaudeError(types.ClaudeError{Type: upstream.Type, Message: upstream.Message}, resp.StatusCode, types.ErrOptionWithSkipRetry())
+	}
+	info.IsStream = strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream")
+	usage, apiErr := adaptor.DoResponse(c, resp, info)
+	if apiErr != nil {
+		types.ErrOptionWithSkipRetry()(apiErr)
+		return nil, apiErr
+	}
+	return usage.(*dto.Usage), nil
 }

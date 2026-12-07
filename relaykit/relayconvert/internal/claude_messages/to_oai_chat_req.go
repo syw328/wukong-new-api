@@ -177,12 +177,11 @@ func ClaudeMessagesRequestToOpenAIChat(claudeRequest dto.ClaudeRequest, info con
 					}
 					mediaMessages = append(mediaMessages, message)
 				case "image":
-					imageData := fmt.Sprintf("data:%s;base64,%s", mediaMsg.Source.MediaType, mediaMsg.Source.Data)
-					mediaMessage := dto.MediaContent{
-						Type:     "image_url",
-						ImageUrl: &dto.MessageImageUrl{Url: imageData},
+					image, err := chatImagePart(mediaMsg)
+					if err != nil {
+						return nil, err
 					}
-					mediaMessages = append(mediaMessages, mediaMessage)
+					mediaMessages = append(mediaMessages, image)
 				case "tool_use":
 					toolCall := dto.ToolCallRequest{
 						ID:   mediaMsg.Id,
@@ -206,9 +205,27 @@ func ClaudeMessagesRequestToOpenAIChat(claudeRequest dto.ClaudeRequest, info con
 					if mediaMsg.IsStringContent() {
 						oaiToolMessage.SetStringContent(mediaMsg.GetStringContent())
 					} else {
-						mediaContents := mediaMsg.ParseMediaContent()
-						encodedJSON, _ := kitutil.Marshal(mediaContents)
-						oaiToolMessage.SetStringContent(string(encodedJSON))
+						parts, err := kitutil.Any2Type[[]dto.ClaudeMediaMessage](mediaMsg.Content)
+						if err != nil {
+							return nil, err
+						}
+						var text []string
+						for _, part := range parts {
+							switch part.Type {
+							case "text":
+								text = append(text, part.GetText())
+							case "image":
+								image, err := chatImagePart(part)
+								if err != nil {
+									return nil, err
+								}
+								// Chat accepts images in user content, after all tool call results.
+								mediaMessages = append(mediaMessages, dto.MediaContent{Type: "text", Text: "tool_result " + mediaMsg.ToolUseId}, image)
+							default:
+								return nil, fmt.Errorf("tool result block %q requires an Anthropic Messages route", part.Type)
+							}
+						}
+						oaiToolMessage.SetStringContent(strings.Join(text, "\n"))
 					}
 					openAIMessages = append(openAIMessages, oaiToolMessage)
 				}
@@ -217,7 +234,7 @@ func ClaudeMessagesRequestToOpenAIChat(claudeRequest dto.ClaudeRequest, info con
 			if len(toolCalls) > 0 {
 				openAIMessage.SetToolCalls(toolCalls)
 			}
-			if len(mediaMessages) > 0 && len(toolCalls) == 0 {
+			if len(mediaMessages) > 0 {
 				openAIMessage.SetMediaContent(mediaMessages)
 			}
 		}
@@ -228,6 +245,22 @@ func ClaudeMessagesRequestToOpenAIChat(claudeRequest dto.ClaudeRequest, info con
 
 	openAIRequest.Messages = openAIMessages
 	return &openAIRequest, nil
+}
+
+func chatImagePart(block dto.ClaudeMediaMessage) (dto.MediaContent, error) {
+	source := block.Source
+	if source != nil {
+		url := source.Url
+		if url == "" {
+			if data, ok := source.Data.(string); ok && data != "" && source.MediaType != "" {
+				url = "data:" + source.MediaType + ";base64," + data
+			}
+		}
+		if url != "" {
+			return dto.MediaContent{Type: "image_url", ImageUrl: &dto.MessageImageUrl{Url: url}}, nil
+		}
+	}
+	return dto.MediaContent{}, fmt.Errorf("image block requires a URL or inline image")
 }
 
 func requestToJSONString(v any) string {
