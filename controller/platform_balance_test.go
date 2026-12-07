@@ -134,3 +134,45 @@ func TestPlatformRechargeBindsOwnerAndPreservesIdempotency(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, send(http.MethodPost, "/v1/recharge/orders", "sk-"+token.Key).Code)
 	require.Equal(t, 3, calls)
 }
+
+func TestAccountUsagePassesOnlySessionBindingAndBillCursor(t *testing.T) {
+	db := setupModelListControllerTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.UserOAuthBinding{}))
+	require.NoError(t, db.Create(&model.UserOAuthBinding{UserId: 745, ProviderId: 42, ProviderUserId: "usr_bill_owner"}).Error)
+	t.Setenv("PLATFORM_RELAY_SECRET", "usage-relay-fixture-secret-0123456789")
+	t.Setenv("PLATFORM_RELAY_OAUTH_PROVIDER_ID", "42")
+	const receipt = `{"success":true,"data":{"totalCost":27.967326,"records":[],"nextBefore":null}}`
+	calls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		require.Equal(t, "/api/developer/relay-usage", r.URL.Path)
+		require.Len(t, r.URL.Query(), 2)
+		require.Equal(t, "7", r.URL.Query().Get("days"))
+		require.Equal(t, "last&id", r.URL.Query().Get("before"))
+		require.Equal(t, "usr_bill_owner", r.Header.Get("X-Platform-User-Id"))
+		require.Empty(t, r.Header.Get("Cookie"))
+		require.Empty(t, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(receipt))
+	}))
+	t.Cleanup(upstream.Close)
+	previous := common.OptionMap
+	common.OptionMap = map[string]string{"PlatformPublicBaseURL": upstream.URL}
+	t.Cleanup(func() { common.OptionMap = previous })
+	router := gin.New()
+	router.GET("/api/platform-account-usage", func(c *gin.Context) { c.Set("id", 745) }, GetPlatformAccountUsage)
+	read := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/platform-account-usage?days=7&before=last%26id&userId=other", nil)
+		req.Header.Set("X-Platform-User-Id", "usr_other")
+		req.Header.Set("Cookie", "session=not-forwarded")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	w := read()
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.JSONEq(t, receipt, w.Body.String())
+	require.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
+	require.NoError(t, db.Where("user_id = ?", 745).Delete(&model.UserOAuthBinding{}).Error)
+	require.Equal(t, http.StatusForbidden, read().Code)
+	require.Equal(t, 1, calls)
+}

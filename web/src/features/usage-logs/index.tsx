@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
@@ -25,7 +25,9 @@ import type { NavGroup } from '@/components/layout/types'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CacheStatsDialog } from '@/features/system-settings/general/channel-affinity/cache-stats-dialog'
 import { useSidebarConfig } from '@/hooks/use-sidebar-config'
+import { useStatus } from '@/hooks/use-status'
 
+import { AccountBillingHistory } from './components/account-billing-history'
 import { UserInfoDialog } from './components/dialogs/user-info-dialog'
 import {
   type LogsViewScope,
@@ -71,7 +73,14 @@ function UsageLogsContent() {
     affinityDialogOpen,
     setAffinityDialogOpen,
   } = useUsageLogsContext()
-  const { canManageScope, viewScope, setViewScope } = useLogsViewScope()
+  const { canManageScope, isAdminView, viewScope, setViewScope } =
+    useLogsViewScope()
+  const { status } = useStatus()
+  const [personalView, setPersonalView] = useState('bill')
+  const showPersonalViews =
+    activeCategory === 'common' &&
+    !isAdminView &&
+    status?.platform_key_routing === true
   const tabNavGroups = useMemo<NavGroup[]>(
     () => [
       {
@@ -126,7 +135,7 @@ function UsageLogsContent() {
     <>
       <SectionPageLayout fixedContent>
         <SectionPageLayout.Title>
-          {t(pageMeta.titleKey)}
+          {t(showPersonalViews ? 'Usage Logs' : pageMeta.titleKey)}
         </SectionPageLayout.Title>
         <SectionPageLayout.Actions>
           {canManageScope && (
@@ -140,6 +149,14 @@ function UsageLogsContent() {
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
           <div className='flex h-full min-h-0 flex-col gap-4'>
+            {showPersonalViews && (
+              <Tabs value={personalView} onValueChange={setPersonalView}>
+                <TabsList>
+                  <TabsTrigger value='bill'>{t('Billing History')}</TabsTrigger>
+                  <TabsTrigger value='logs'>{t('Common Logs')}</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            )}
             {showTaskSwitcher && (
               <Tabs value={activeCategory} onValueChange={handleSectionChange}>
                 <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
@@ -152,7 +169,11 @@ function UsageLogsContent() {
               </Tabs>
             )}
             <div className='min-h-0 flex-1'>
-              <UsageLogsTable logCategory={activeCategory} />
+              {showPersonalViews && personalView === 'bill' ? (
+                <AccountBillingHistory />
+              ) : (
+                <UsageLogsTable logCategory={activeCategory} />
+              )}
             </div>
           </div>
         </SectionPageLayout.Content>

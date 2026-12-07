@@ -148,6 +148,16 @@ func copyPlatformJSONResponse(c *gin.Context, response *http.Response) error {
 func GetPlatformCatalog(c *gin.Context) {
 	proxyPlatformPortal(c, "/api/developer/platform-catalog", false, false)
 }
+func GetPlatformAccountUsage(c *gin.Context) {
+	query := url.Values{}
+	for _, key := range []string{"days", "before"} {
+		if value := c.Query(key); value != "" {
+			query.Set(key, value)
+		}
+	}
+	proxyPlatformPortal(c, "/api/developer/relay-usage?"+query.Encode(), true, false)
+}
+
 func GetPlatformBalance(c *gin.Context) {
 	if c.GetInt("id") <= 0 {
 		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "API key required"})

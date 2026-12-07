@@ -34,6 +34,7 @@ func SetApiRouter(router *gin.Engine) {
 		//apiRouter.GET("/midjourney", controller.GetMidjourney)
 		apiRouter.GET("/home_page_content", controller.GetHomePageContent)
 		apiRouter.GET("/pricing", middleware.HeaderNavModuleAuth("pricing"), controller.GetPricing)
+		apiRouter.GET("/platform-account-usage", middleware.UserAuth(), controller.GetPlatformAccountUsage)
 		apiRouter.GET("/platform-catalog", middleware.HeaderNavModulePublicOrUserAuth("pricing"), controller.GetPlatformCatalog)
 		apiRouter.POST("/platform-model-prices", middleware.HeaderNavModulePublicOrUserAuth("pricing"), anonymousRequestBodyLimit, controller.PostPlatformModelPrices)
 		apiRouter.GET("/platform-media-template", middleware.RootAuth(), controller.GetPlatformMediaTemplate)
