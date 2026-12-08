@@ -20,6 +20,7 @@ import { createInstance } from 'i18next'
 import { assert, afterEach, describe, expect, test, vi } from 'vitest'
 
 import { getTieredBillingSummary } from '@/features/usage-logs/lib/format'
+import zhTW from '@/i18n/locales/zh-TW.json'
 import zh from '@/i18n/locales/zh.json'
 
 import contract from '../../../../../../pkg/billingexpr/testdata/frontend_simulation.json'
@@ -137,6 +138,17 @@ describe('local billing expression evaluation', () => {
     expect(
       formatBillingCondition(`!(${peakCondition})`, translations.t, 'zh')
     ).toBe('周一至周五 09:00至12:00或14:00至18:00以外的时段（Asia/Shanghai）')
+  })
+  test('formats weekdays and token thresholds in the Traditional Chinese interface', async () => {
+    const translations = createInstance()
+    await translations.init({ lng: 'zhTW', resources: { zhTW } })
+    const text = formatBillingCondition(
+      'weekday("UTC") == 1 && len > 12000',
+      translations.t,
+      'zhTW'
+    )
+    expect(text).toContain('週一')
+    expect(text).toContain('12,000')
   })
   test('keeps log prices tied to the recorded tier regardless of the current time', () => {
     vi.useFakeTimers()

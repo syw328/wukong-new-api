@@ -26,11 +26,14 @@ it('a mounted portal visitor without a saved choice starts in Simplified Chinese
   expect(createInterfaceLanguageDetector().detect()).toBe('zhCN')
 })
 
-it('a saved portal language choice wins over the Simplified Chinese default', () => {
-  mountPortalRuntime()
-  window.localStorage.setItem('newapi:portal:i18nextLng', 'en')
-  expect(createInterfaceLanguageDetector().detect()).toBe('en')
-})
+it.each(['en', 'zhTW'])(
+  'keeps the saved portal language %s on reload',
+  (language) => {
+    mountPortalRuntime()
+    window.localStorage.setItem('newapi:portal:i18nextLng', language)
+    expect(createInterfaceLanguageDetector().detect()).toBe(language)
+  }
+)
 
 it('a standalone New API keeps browser language detection', () => {
   expect(createInterfaceLanguageDetector().detect()).toBe('en-US')

@@ -1,8 +1,12 @@
 // Copyright (C) 2026 QuantumNous and contributors. AGPL-3.0-or-later.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
+import i18next, { createInstance } from 'i18next'
+import { I18nextProvider } from 'react-i18next'
 import { expect, it, vi } from 'vitest'
 
+import zhTW from '@/i18n/locales/zh-TW.json'
+import zhCN from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 
 import { AccountBillingHistory } from '../components/account-billing-history'
@@ -18,16 +22,49 @@ const record = {
   status: 'success',
   billingStatus: 'settled',
 }
-function show() {
+function show(i18n = i18next) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
-      <AccountBillingHistory />
+      <I18nextProvider i18n={i18n}>
+        <AccountBillingHistory />
+      </I18nextProvider>
     </QueryClientProvider>
   )
 }
+
+it.each([
+  { language: 'zhCN', locale: 'zh-CN', resource: zhCN },
+  { language: 'zhTW', locale: 'zh-TW', resource: zhTW },
+])(
+  'renders bill amounts and dates in $language',
+  async ({ language, locale, resource }) => {
+    const i18n = createInstance()
+    await i18n.init({ lng: language, resources: { [language]: resource } })
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: { records: [record], totalCost: 1027.967326, nextBefore: null },
+      },
+    })
+    show(i18n)
+    expect(
+      await screen.findByText(`1,027.967326 ${i18n.t('credits')}`)
+    ).toBeVisible()
+    expect(screen.getByText(`7.202421 ${i18n.t('credits')}`)).toBeVisible()
+    const date = new Intl.DateTimeFormat(locale, {
+      dateStyle: 'short',
+      timeStyle: 'medium',
+    })
+    expect(
+      screen.getByText(date.format(new Date(record.createdAt)), {
+        normalizer: (text) => text,
+      })
+    ).toBeVisible()
+  }
+)
 
 it('shows the account bill, distinguishes released failures from pending costs, and pages back to older charges', async () => {
   const current = {

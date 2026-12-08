@@ -25,6 +25,7 @@ import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { toIntlLocale } from '@/i18n/languages'
 import { api } from '@/lib/api'
 import {
   getServerErrorMessage,
@@ -74,10 +75,11 @@ export function AccountBillingHistory() {
     },
     meta: { errorToast: false },
   })
-  const amount = new Intl.NumberFormat(i18n.language, {
+  const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
+  const amount = new Intl.NumberFormat(locale, {
     maximumFractionDigits: 6,
   })
-  const date = new Intl.DateTimeFormat(i18n.language, {
+  const date = new Intl.DateTimeFormat(locale, {
     dateStyle: 'short',
     timeStyle: 'medium',
   })

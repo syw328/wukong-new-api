@@ -1,4 +1,6 @@
 // Copyright (C) 2026 QuantumNous and contributors. AGPL-3.0-or-later.
+import { toIntlLocale } from '@/i18n/languages'
+
 import type {
   PlatformModel,
   ModelCategory,
@@ -114,11 +116,7 @@ export function platformRequestExample(
 export function formatPriceBookDate(value: string, language: string): string {
   const time = new Date(value)
   if (!Number.isFinite(time.getTime())) return '—'
-  const locale =
-    ({ zhCN: 'zh-CN', zhTW: 'zh-TW' } as Record<string, string>)[language] ||
-    language ||
-    'en'
-  const options: Intl.DateTimeFormatOptions = {
+  return new Intl.DateTimeFormat(toIntlLocale(language) ?? 'en', {
     timeZone: 'Asia/Shanghai',
     year: 'numeric',
     month: '2-digit',
@@ -126,12 +124,7 @@ export function formatPriceBookDate(value: string, language: string): string {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
-  }
-  try {
-    return new Intl.DateTimeFormat(locale, options).format(time)
-  } catch {
-    return new Intl.DateTimeFormat('en', options).format(time)
-  }
+  }).format(time)
 }
 
 export function formatMarketAmount(value: number): string {
