@@ -45,6 +45,7 @@ func platformResponsesViaChat(c *gin.Context, info *relaycommon.RelayInfo, adapt
 	}()
 	info.RelayMode = relayconstant.RelayModeChatCompletions
 	info.RequestURLPath = "/v1/chat/completions"
+	info.PlatformConvertedStream = true
 
 	convertedRequest, err := adaptor.ConvertOpenAIRequest(c, info, chatRequest)
 	if err != nil {
@@ -83,6 +84,7 @@ func platformResponsesViaChat(c *gin.Context, info *relaycommon.RelayInfo, adapt
 	if httpResp.StatusCode != http.StatusOK {
 		apiErr := service.RelayErrorHandler(c.Request.Context(), httpResp, false)
 		service.ResetStatusCode(apiErr, statusCodeMappingStr)
+		types.ErrOptionWithSkipRetry()(apiErr) // The platform already tried its own routes.
 		return nil, apiErr
 	}
 

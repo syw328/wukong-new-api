@@ -141,6 +141,8 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 	}
 
 	statusCodeMappingStr := c.GetString("status_code_mapping")
+	platformConverted := channel.PlatformRelayChannel(info) && !info.IsChannelTest
+	info.PlatformConvertedStream = platformConverted
 	var httpResp *http.Response
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {
@@ -154,6 +156,9 @@ func ClaudeHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *typ
 			newAPIError = service.RelayErrorHandler(c.Request.Context(), httpResp, false)
 			// reset status code 重置状态码
 			service.ResetStatusCode(newAPIError, statusCodeMappingStr)
+			if platformConverted {
+				return platformConvertedClaudeRefusal(newAPIError)
+			}
 			return newAPIError
 		}
 	}
@@ -202,4 +207,12 @@ func platformClaudeMessages(c *gin.Context, info *relaycommon.RelayInfo) (*dto.U
 		return nil, apiErr
 	}
 	return usage.(*dto.Usage), nil
+}
+
+// platformConvertedClaudeRefusal: the platform refused a turn converted to chat before answering, with the real status
+// and an OpenAI error body. The Messages client hears that status with Anthropic's error type, and the platform, which
+// already tried its own routes, is not asked again.
+func platformConvertedClaudeRefusal(apiErr *types.NewAPIError) *types.NewAPIError {
+	return types.WithClaudeError(types.ClaudeError{Type: types.ClaudeErrorTypeForStatus(apiErr.StatusCode), Message: apiErr.ToOpenAIError().Message},
+		apiErr.StatusCode, types.ErrOptionWithSkipRetry())
 }

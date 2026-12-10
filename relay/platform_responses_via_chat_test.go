@@ -298,3 +298,56 @@ func TestConvertedStreamsAnswerAFirstFrameRefusalWithItsStatus(t *testing.T) {
 		assert.NotContains(t, recorder.Body.String(), "server_error")
 	})
 }
+
+// Since the platform holds a chat stream's headers until its first bytes, a refusal before the answer arrives as
+// the real status with an OpenAI error body. Each portal protocol passes that status on in its own shape and does
+// not dispatch the turn again; Claude Code reads Anthropic's types (400 / 429 / 529).
+func TestPlatformChatRefusalBeforeTheAnswerKeepsItsStatus(t *testing.T) {
+	for _, tc := range []struct {
+		status   int
+		wantType string
+	}{{400, "invalid_request_error"}, {429, "rate_limit_error"}, {529, "overloaded_error"}, {402, "billing_error"}} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(`{"error":{"type":"upstream_error","code":"upstream_error","message":"prompt is too long: 1153638 tokens > 1000000 maximum"}}`))
+		}))
+		c, recorder, info := platformResponsesContext(true, server.URL)
+		adaptor := &openaichannel.Adaptor{}
+		adaptor.Init(info)
+		_, apiErr := platformResponsesViaChat(c, info, adaptor, platformResponsesRequest(true))
+		server.Close()
+		require.NotNil(t, apiErr)
+		assert.Equal(t, tc.status, apiErr.StatusCode, "responses")
+		assert.True(t, relaytypes.IsSkipRetryError(apiErr), "the platform is not asked twice")
+		assert.Empty(t, recorder.Body.String())
+
+		claude := platformConvertedClaudeRefusal(apiErr)
+		assert.Equal(t, tc.status, claude.StatusCode, "messages")
+		assert.Equal(t, tc.wantType, claude.ToClaudeError().Type)
+		assert.Contains(t, claude.ToClaudeError().Message, "prompt is too long")
+		assert.True(t, relaytypes.IsSkipRetryError(claude))
+	}
+}
+
+// After eight seconds without a first token the platform commits the stream and sends keepalive comments. A stream
+// converted here passes them on, so the client's idle timer sees bytes; the answer that follows is converted as usual.
+func TestConvertedPlatformStreamPassesKeepalivesOn(t *testing.T) {
+	old := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = old })
+	server, _ := platformChatServer(t, "text/event-stream", ": keepalive\n\n"+strings.Join([]string{
+		`data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"stop"}]}`,
+		`data: {"id":"c","object":"chat.completion.chunk","created":1,"model":"m","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`,
+		`data: [DONE]`, ``}, "\n\n"))
+	c, recorder, info := platformResponsesContext(true, server.URL)
+	info.DisablePing = true
+	adaptor := &openaichannel.Adaptor{}
+	adaptor.Init(info)
+	_, apiErr := platformResponsesViaChat(c, info, adaptor, platformResponsesRequest(true))
+	require.Nil(t, apiErr)
+	body := recorder.Body.String()
+	assert.True(t, strings.HasPrefix(body, ": keepalive\n\n"), body)
+	assert.Equal(t, 1, strings.Count(body, ": keepalive"))
+	assert.Contains(t, body, "response.completed")
+}

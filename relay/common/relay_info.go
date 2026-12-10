@@ -84,6 +84,9 @@ type TokenCountMeta struct {
 type RelayInfo struct {
 	PlatformNativeWire          bool // The platform already returned the public protocol; observe usage without re-encoding.
 	PlatformResponsesMayConvert bool // Platform can choose its normal Chat route before any paid dispatch.
+	// PlatformConvertedStream: a platform chat stream re-encoded here (Messages or Responses clients). The platform's
+	// keepalive comments reach the client unless this portal sends its own pings.
+	PlatformConvertedStream bool
 
 	TokenId           int
 	TokenKey          string

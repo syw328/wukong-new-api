@@ -173,6 +173,10 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 			newApiErr := service.RelayErrorHandler(c.Request.Context(), httpResp, false)
 			// reset status code 重置状态码
 			service.ResetStatusCode(newApiErr, statusCodeMappingStr)
+			if nativePlatformChat {
+				// The platform's own refusal (status and OpenAI body as is); it already tried its routes.
+				types.ErrOptionWithSkipRetry()(newApiErr)
+			}
 			return newApiErr
 		}
 	}

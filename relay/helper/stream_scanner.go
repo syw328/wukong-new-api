@@ -301,6 +301,19 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			data := scanner.Text()
 			logger.LogDebug(c, "stream scanner data: %s", data)
 
+			// The platform holds a slow first token with keepalive comments; a converted stream passes them on so the
+			// client's idle timer sees bytes, unless this portal's own pings already do that.
+			if info.PlatformConvertedStream && !pingEnabled && strings.HasPrefix(data, ":") {
+				func() {
+					writeMutex.Lock()
+					defer writeMutex.Unlock()
+					ExtendWriteDeadline(c)
+					if _, err := c.Writer.Write([]byte(data + "\n\n")); err == nil {
+						c.Writer.Flush()
+					}
+				}()
+				continue
+			}
 			if len(data) < 6 {
 				continue
 			}
