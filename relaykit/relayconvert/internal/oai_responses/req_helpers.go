@@ -223,7 +223,7 @@ func ContentPartToFileSource(part map[string]any) types.FileSource {
 		if mimeType == "" {
 			if payload, ok := part["input_audio"].(map[string]any); ok {
 				if format := strings.TrimSpace(kitutil.Interface2String(payload["format"])); format != "" {
-					mimeType = "audio/" + format
+					mimeType = dto.AudioMimeType(format)
 				}
 			}
 		}

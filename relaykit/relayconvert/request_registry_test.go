@@ -710,13 +710,15 @@ func inputContentText(t *testing.T, item map[string]any) string {
 	return text
 }
 
-func TestGeminiVideoPartsKeepTheirMediaTypeInChat(t *testing.T) {
+func TestGeminiMediaPartsKeepTheirMediaTypeInChat(t *testing.T) {
 	request := &dto.GeminiChatRequest{Contents: []dto.GeminiChatContent{{
 		Role: "user", Parts: []dto.GeminiPart{
 			{Text: "compare"},
 			{InlineData: &dto.GeminiInlineData{MimeType: "video/mp4", Data: "AAAA"}},
 			{InlineData: &dto.GeminiInlineData{MimeType: "image/png", Data: "AAAA"}},
 			{FileData: &dto.GeminiFileData{MimeType: "video/mp4", FileUri: "https://example.com/uploads/video.mp4"}},
+			{InlineData: &dto.GeminiInlineData{MimeType: "audio/mpeg", Data: "AAAA"}},
+			{FileData: &dto.GeminiFileData{MimeType: "audio/wav", FileUri: "https://example.com/audio.wav"}},
 		},
 	}}}
 	got, err := GeminiGenerateContentRequestToOpenAIChat(request, nil)
@@ -726,13 +728,19 @@ func TestGeminiVideoPartsKeepTheirMediaTypeInChat(t *testing.T) {
 	var roundTrip dto.GeneralOpenAIRequest
 	require.NoError(t, kitutil.Unmarshal(wire, &roundTrip))
 	parts := roundTrip.Messages[0].ParseContent()
-	require.Len(t, parts, 4)
+	require.Len(t, parts, 6)
 	assert.Equal(t, dto.ContentTypeVideoUrl, parts[1].Type)
 	require.NotNil(t, parts[1].GetVideoUrl())
 	assert.Equal(t, "data:video/mp4;base64,AAAA", parts[1].GetVideoUrl().Url)
 	assert.Equal(t, dto.ContentTypeImageURL, parts[2].Type)
 	require.NotNil(t, parts[3].GetVideoUrl())
 	assert.Equal(t, "https://example.com/uploads/video.mp4", parts[3].GetVideoUrl().Url)
+	assert.Equal(t, dto.ContentTypeInputAudio, parts[4].Type)
+	require.NotNil(t, parts[4].GetInputAudio())
+	assert.Equal(t, "mp3", parts[4].GetInputAudio().Format)
+	assert.Equal(t, "AAAA", parts[4].GetInputAudio().Data)
+	assert.Equal(t, dto.ContentTypeAudioURL, parts[5].Type)
+	assert.Equal(t, "https://example.com/audio.wav", parts[5].AudioURL)
 }
 
 func TestClaudeToolResultImagesKeepTheirModality(t *testing.T) {

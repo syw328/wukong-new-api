@@ -265,10 +265,12 @@ func responsesContentPartsToChatContent(parts []any) (any, error) {
 			})
 		case "input_audio":
 			onlyText = false
-			chatParts = append(chatParts, map[string]any{
-				"type":        dto.ContentTypeInputAudio,
-				"input_audio": responsesPartPayload(part, "input_audio"),
-			})
+			payload := responsesPartPayload(part, "input_audio")
+			if obj, ok := payload.(map[string]any); ok && obj["url"] != nil && obj["data"] == nil {
+				chatParts = append(chatParts, map[string]any{"type": dto.ContentTypeAudioURL, "audio_url": obj["url"]})
+			} else {
+				chatParts = append(chatParts, map[string]any{"type": dto.ContentTypeInputAudio, "input_audio": payload})
+			}
 		case "input_video":
 			onlyText = false
 			chatParts = append(chatParts, map[string]any{

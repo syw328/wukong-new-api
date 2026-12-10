@@ -229,6 +229,8 @@ func ChatCompletionsRequestToResponsesRequest(req *dto.GeneralOpenAIRequest) (*d
 					"type":      "input_image",
 					"image_url": normalizeChatImageURLToString(part.ImageUrl),
 				})
+			case dto.ContentTypeAudioURL:
+				contentParts = append(contentParts, map[string]any{"type": "input_audio", "input_audio": map[string]any{"url": part.AudioURL}})
 			case dto.ContentTypeInputAudio:
 				contentParts = append(contentParts, map[string]any{
 					"type":        "input_audio",

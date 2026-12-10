@@ -220,7 +220,7 @@ func (r *GeneralOpenAIRequest) GetTokenCountMeta() *types.TokenCountMeta {
 						if img := m.GetImageMedia(); img != nil {
 							meta.Detail = img.Detail
 						}
-					case ContentTypeInputAudio:
+					case ContentTypeInputAudio, ContentTypeAudioURL:
 						meta.FileType = types.FileTypeAudio
 					case ContentTypeFile:
 						meta.FileType = types.FileTypeFile
@@ -440,6 +440,7 @@ type MediaContent struct {
 	Text       string `json:"text,omitempty"`
 	ImageUrl   any    `json:"image_url,omitempty"`
 	InputAudio any    `json:"input_audio,omitempty"`
+	AudioURL   string `json:"audio_url,omitempty"`
 	File       any    `json:"file,omitempty"`
 	VideoUrl   any    `json:"video_url,omitempty"`
 	// OpenRouter Params
@@ -519,16 +520,17 @@ func (m *MediaContent) ToFileSource() types.FileSource {
 			return nil
 		}
 		return types.NewFileSourceFromData(img.Url, img.MimeType)
+	case ContentTypeAudioURL:
+		if m.AudioURL == "" {
+			return nil
+		}
+		return types.NewFileSourceFromData(m.AudioURL, "")
 	case ContentTypeInputAudio:
 		audio := m.GetInputAudio()
 		if audio == nil || audio.Data == "" {
 			return nil
 		}
-		mimeType := ""
-		if audio.Format != "" {
-			mimeType = "audio/" + audio.Format
-		}
-		return types.NewFileSourceFromData(audio.Data, mimeType)
+		return types.NewFileSourceFromData(audio.Data, AudioMimeType(audio.Format))
 	case ContentTypeFile:
 		file := m.GetFile()
 		if file == nil || file.FileData == "" {
@@ -555,6 +557,19 @@ func (m *MessageImageUrl) IsRemoteImage() bool {
 	return strings.HasPrefix(m.Url, "http")
 }
 
+func AudioMimeType(format string) string {
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "":
+		return ""
+	case "mp3":
+		return "audio/mpeg"
+	case "m4a":
+		return "audio/mp4"
+	default:
+		return "audio/" + strings.ToLower(strings.TrimSpace(format))
+	}
+}
+
 type MessageInputAudio struct {
 	Data   string `json:"data"` //base64
 	Format string `json:"format"`
@@ -576,7 +591,7 @@ const (
 	ContentTypeInputAudio = "input_audio"
 	ContentTypeFile       = "file"
 	ContentTypeVideoUrl   = "video_url" // 阿里百炼视频识别
-	//ContentTypeAudioUrl   = "audio_url"
+	ContentTypeAudioURL   = "audio_url"
 )
 
 func (m *Message) GetReasoningContent() string {
@@ -781,6 +796,14 @@ func (m *Message) ParseContent() []MediaContent {
 						})
 					}
 				}
+			}
+		case ContentTypeAudioURL:
+			url, _ := contentItem["audio_url"].(string)
+			if object, ok := contentItem["audio_url"].(map[string]any); ok {
+				url, _ = object["url"].(string)
+			}
+			if url != "" {
+				contentList = append(contentList, MediaContent{Type: ContentTypeAudioURL, AudioURL: url})
 			}
 		case ContentTypeVideoUrl:
 			value := contentItem["video_url"]

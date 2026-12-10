@@ -78,6 +78,19 @@ func GeminiGenerateContentRequestToOpenAIChat(geminiRequest *dto.GeminiChatReque
 				}
 				mediaContents = append(mediaContents, mediaContent)
 			} else if part.InlineData != nil {
+				if mime := strings.ToLower(part.InlineData.MimeType); strings.HasPrefix(mime, "audio/") {
+					format := strings.TrimPrefix(mime, "audio/")
+					switch format {
+					case "mpeg":
+						format = "mp3"
+					case "mp4":
+						format = "m4a"
+					case "x-wav":
+						format = "wav"
+					}
+					mediaContents = append(mediaContents, dto.MediaContent{Type: dto.ContentTypeInputAudio, InputAudio: &dto.MessageInputAudio{Format: format, Data: part.InlineData.Data}})
+					continue
+				}
 				if strings.HasPrefix(strings.ToLower(part.InlineData.MimeType), "video/") {
 					mediaContents = append(mediaContents, dto.MediaContent{
 						Type: dto.ContentTypeVideoUrl, VideoUrl: &dto.MessageVideoUrl{Url: fmt.Sprintf("data:%s;base64,%s", part.InlineData.MimeType, part.InlineData.Data)},
@@ -94,6 +107,10 @@ func GeminiGenerateContentRequestToOpenAIChat(geminiRequest *dto.GeminiChatReque
 				}
 				mediaContents = append(mediaContents, mediaContent)
 			} else if part.FileData != nil {
+				if strings.HasPrefix(strings.ToLower(part.FileData.MimeType), "audio/") {
+					mediaContents = append(mediaContents, dto.MediaContent{Type: dto.ContentTypeAudioURL, AudioURL: part.FileData.FileUri})
+					continue
+				}
 				if strings.HasPrefix(strings.ToLower(part.FileData.MimeType), "video/") {
 					mediaContents = append(mediaContents, dto.MediaContent{
 						Type: dto.ContentTypeVideoUrl, VideoUrl: &dto.MessageVideoUrl{Url: part.FileData.FileUri},
