@@ -154,8 +154,9 @@ export function getApiKeyFormDefaultValues(
 export type KeyRoutePreset = { model: string; routeId: string }
 
 /**
- * A new key that only allows one model and sends it through one exact route
- * (custom routing), as chosen from that route on the model price page.
+ * A new key that sends one model through one exact route (custom routing), as
+ * chosen from that route on the model price page. Other models stay callable
+ * on the key strategy; narrowing the models is a separate, explicit choice.
  */
 export function applyKeyRoutePreset(
   values: ApiKeyFormValues,
@@ -163,8 +164,6 @@ export function applyKeyRoutePreset(
 ): ApiKeyFormValues {
   return {
     ...values,
-    model_limits_enabled: true,
-    model_limits: [preset.model],
     routing_policy: selectModelRoutes(newRoutingPolicy(), preset.model, [
       preset.routeId,
     ]),

@@ -6930,6 +6930,7 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "Other models keep working and pick routes by {{strategy}}.": "その他のモデルは引き続き利用でき、「{{strategy}}」でルートを自動選択します。"
   }
 }

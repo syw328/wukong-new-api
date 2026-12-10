@@ -171,7 +171,9 @@ func GetStatus(c *gin.Context) {
 	}
 
 	if hasPortal {
-		data["server_address"] = portal.Origin + portal.TransportPath
+		// Client presets append /v1 themselves, like CC Switch and the docs; the
+		// legacy transport path keeps serving old configurations.
+		data["server_address"] = portal.Origin
 		if portal.BrandName != "" {
 			data["system_name"] = portal.BrandName + " API 开放平台"
 		}

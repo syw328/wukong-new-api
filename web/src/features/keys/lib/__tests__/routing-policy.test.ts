@@ -18,6 +18,9 @@ describe('key route draft', () => {
     expect(value.model_rules[0].route_ids).toEqual(['b', 'a'])
     expect(routingDraftValid(value, true, ['image-a', 'image-b'])).toBe(true)
     expect(routingDraftValid(value, true, ['image-a', 'missing'])).toBe(false)
+    // Custom routes stand on their own; the whitelist is a separate choice.
+    expect(routingDraftValid(value, false, ['image-a', 'image-b'])).toBe(true)
+    expect(routingDraftValid(value, false, [])).toBe(false)
     value = selectModelRoutes(value, 'image-a', [])
     expect(value.model_rules.map((rule) => rule.model)).toEqual(['image-b'])
   })

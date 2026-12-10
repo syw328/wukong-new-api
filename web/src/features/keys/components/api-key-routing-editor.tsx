@@ -71,11 +71,14 @@ export function ApiKeyRoutingEditor(props: {
       next.mode = 'custom'
       next.model_rules = []
     }
+    // Custom routes only shape how the chosen models run; the whitelist stays
+    // whatever the owner set, so other models keep working on the key strategy.
+    const models = limited ? [...limits] : next.model_rules.map((r) => r.model)
     setInitialDraft(JSON.stringify(next))
     setDraft(next)
-    setRestricted(makeCustom || limited)
-    setSelected([...limits])
-    setActive(limits[0] || '')
+    setRestricted(limited)
+    setSelected(models)
+    setActive(models[0] || '')
     setStep(1)
     setOpen(true)
   }
@@ -92,7 +95,9 @@ export function ApiKeyRoutingEditor(props: {
     props.form.setValue('model_limits_enabled', restricted, {
       shouldDirty: true,
     })
-    props.form.setValue('model_limits', selected, { shouldDirty: true })
+    props.form.setValue('model_limits', restricted ? selected : [], {
+      shouldDirty: true,
+    })
     if (
       policy ||
       JSON.stringify(draft) !== initialDraft ||
@@ -240,7 +245,7 @@ export function ApiKeyRoutingEditor(props: {
             <span data-active={step === 2}>2. {t('Routing order')}</span>
           </div>
         )}
-        {draft.mode !== 'custom' && (
+        {step === 1 && (
           <Label className='mb-5 flex items-center justify-between'>
             {t('Allow selected models only')}
             <Switch checked={restricted} onCheckedChange={setRestricted} />
@@ -282,6 +287,14 @@ export function ApiKeyRoutingEditor(props: {
           {t(
             'Unavailable routes are skipped. If no selected route works, the request fails without using an unselected route.'
           )}
+          {draft.mode === 'custom' &&
+            !restricted &&
+            ` ${t(
+              'Other models keep working and pick routes by {{strategy}}.',
+              {
+                strategy: t(labels[draft.default_strategy]),
+              }
+            )}`}
         </p>
       </Dialog>
     </SideDrawerSection>

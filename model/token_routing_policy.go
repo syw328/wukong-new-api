@@ -127,11 +127,8 @@ func (token *Token) SetRoutingPolicy(policy *TokenRoutingPolicy) error {
 	if err := policy.Validate(); err != nil {
 		return err
 	}
-	if policy.Version == 2 && policy.Mode == "custom" {
-		if !token.ModelLimitsEnabled || len(token.GetModelLimitsMap()) == 0 || len(token.GetModelLimitsMap()) != len(policy.ModelRules) {
-			return fmt.Errorf("custom routing requires a route rule for every allowed model")
-		}
-	}
+	// Custom routes do not narrow which models the key may call: that stays
+	// with an explicit ModelLimits whitelist, which rules must stay inside.
 	if token.ModelLimitsEnabled {
 		allowed := token.GetModelLimitsMap()
 		for _, rule := range policy.ModelRules {
@@ -170,11 +167,6 @@ func (token *Token) PlatformRoutingContext(modelName string) (*PlatformKeyRoutin
 	if policy == nil {
 		return result, nil
 	}
-	if policy.Version == 2 && policy.Mode == "custom" {
-		if !token.ModelLimitsEnabled || !token.GetModelLimitsMap()[modelName] || !slices.ContainsFunc(policy.ModelRules, func(rule TokenModelRoutingRule) bool { return rule.Model == modelName }) {
-			return nil, fmt.Errorf("this key does not allow the requested model")
-		}
-	}
 	result.Version, result.Mode = policy.Version, policy.Mode
 	result.DefaultStrategy, result.AllowedStrategies = policy.DefaultStrategy, []string{policy.DefaultStrategy}
 	result.AllowFixedRoutes = policy.AllowFixedRoutes
@@ -187,8 +179,10 @@ func (token *Token) PlatformRoutingContext(modelName string) (*PlatformKeyRoutin
 		if rule.Model == modelName {
 			result.RouteIDs, result.RouteOrder = slices.Clone(rule.RouteIDs), rule.RouteOrder
 			result.DefaultStrategy, result.AllowedStrategies = rule.DefaultStrategy, []string{rule.DefaultStrategy}
-			break
+			return result, nil
 		}
 	}
+	// A model without a custom rule runs on the key strategy like an automatic key.
+	result.Mode = "automatic"
 	return result, nil
 }

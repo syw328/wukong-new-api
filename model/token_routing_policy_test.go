@@ -23,11 +23,27 @@ func TestCustomTokenRoutingPolicy(t *testing.T) {
 	assert.Contains(t, string(raw), strings.Repeat("a", 24))
 	_, err = token.PlatformRoutingContext("other")
 	require.Error(t, err)
-	token.ModelLimitsEnabled = false
-	require.Error(t, token.SetRoutingPolicy(&policy))
-	token.ModelLimitsEnabled = true
-	token.ModelLimits = "image,other"
-	require.Error(t, token.SetRoutingPolicy(&policy))
+	token.ModelLimits = "other"
+	require.Error(t, token.SetRoutingPolicy(&policy), "an explicit whitelist must still cover every custom rule")
+
+	// Custom routes alone do not narrow the key: other models run on the key strategy.
+	for _, limits := range []struct {
+		enabled bool
+		models  string
+	}{{false, ""}, {true, "image,other"}} {
+		token.ModelLimitsEnabled, token.ModelLimits = limits.enabled, limits.models
+		require.NoError(t, token.SetRoutingPolicy(&policy))
+		routed, err := token.PlatformRoutingContext("image")
+		require.NoError(t, err)
+		assert.Equal(t, "custom", routed.Mode)
+		assert.Len(t, routed.RouteIDs, 2)
+		other, err := token.PlatformRoutingContext("other")
+		require.NoError(t, err)
+		assert.Equal(t, "automatic", other.Mode)
+		assert.Empty(t, other.RouteIDs)
+		assert.Empty(t, other.RouteOrder)
+		assert.Equal(t, []string{"balanced"}, other.AllowedStrategies)
+	}
 }
 
 func TestAutomaticKeyStrategyOverridesLegacyModelDefaults(t *testing.T) {

@@ -9,7 +9,11 @@ import { IconBadge } from '@/components/ui/icon-badge'
 import { portalPublicApiOrigin } from '@/lib/portal-runtime'
 
 import { useRealKeyCopy } from '../../hooks/use-real-key-copy'
-import { buildCurlCommand } from '../../lib/connection'
+import {
+  buildClaudeCodeCommand,
+  buildCurlCommand,
+  type ClaudeCodeModels,
+} from '../../lib/connection'
 
 type Snippet = { title: string; build: (apiKey: string) => string }
 
@@ -22,7 +26,7 @@ export function ConnectionInfoCard(props: {
   keyId?: number
   displayKey: string
   model: string
-  claudeModel: string
+  claudeModels: ClaudeCodeModels
 }) {
   const { t } = useTranslation()
   const { copy, copying } = useRealKeyCopy(props.keyId)
@@ -48,7 +52,11 @@ export function ConnectionInfoCard(props: {
     {
       title: 'Claude Code',
       build: (apiKey) =>
-        `export ANTHROPIC_BASE_URL="${origin}"\nexport ANTHROPIC_AUTH_TOKEN="${apiKey}"\nexport ANTHROPIC_MODEL="${props.claudeModel}"\nclaude`,
+        buildClaudeCodeCommand({
+          baseUrl: origin,
+          apiKey,
+          models: props.claudeModels,
+        }),
     },
     {
       title: 'OpenAI SDK and compatible tools',

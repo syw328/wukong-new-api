@@ -62,6 +62,7 @@ func TestGetStatusNamesPlatformSignInAfterVisitedBrand(t *testing.T) {
 	agent := status("松鼠剧场")
 	assert.Equal(t, "松鼠剧场", providerName(agent), "white-label domains sign in under their own brand")
 	assert.Equal(t, "松鼠剧场 API 开放平台", agent["system_name"])
+	assert.Equal(t, "https://agent.test", agent["server_address"], "chat presets use the documented <origin>/v1 entry")
 	assert.Equal(t, "白猪AI", providerName(status("白猪AI")))
 	assert.Equal(t, "旧品牌 AI 平台", providerName(status("")), "direct access without a signed portal keeps the stored name")
 }

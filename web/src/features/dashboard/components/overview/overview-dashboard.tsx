@@ -71,7 +71,11 @@ import {
   useApiInfo,
   useDashboardContentVisibility,
 } from '../../hooks/use-status-data'
-import { buildCurlCommand, formatDisplayKey } from '../../lib/connection'
+import {
+  buildCurlCommand,
+  formatDisplayKey,
+  pickClaudeCodeModels,
+} from '../../lib/connection'
 import { AnnouncementsPanel } from './announcements-panel'
 import { ApiInfoPanel } from './api-info-panel'
 import { ConnectionInfoCard } from './connection-info-card'
@@ -647,9 +651,11 @@ export function OverviewDashboard() {
   )
   const selectedModel = chatModels[0]?.id ?? modelsQuery.data?.[0]
   const exampleModel = selectedModel ?? 'gpt-4o-mini'
-  const claudeModel =
+  const claudeModels = pickClaudeCodeModels(
+    chatModels,
     chatModels.find((model) => model.client_apps?.includes('claude'))?.id ??
-    exampleModel
+      exampleModel
+  )
 
   const heroSignals = useMemo<HeroSignal[]>(
     () => [
@@ -885,7 +891,7 @@ export function OverviewDashboard() {
             keyId={preferredKey?.id}
             displayKey={requestExample.displayKey}
             model={exampleModel}
-            claudeModel={claudeModel}
+            claudeModels={claudeModels}
           />
 
           {showContentPanels && (

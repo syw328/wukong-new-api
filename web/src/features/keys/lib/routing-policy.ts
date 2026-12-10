@@ -65,14 +65,14 @@ export function routingDraftValid(
   restricted: boolean,
   models: string[]
 ): boolean {
-  if (restricted && !models.length) return false
+  const custom = policy.mode === 'custom'
+  if ((restricted || custom) && !models.length) return false
   return (
-    policy.mode !== 'custom' ||
-    (restricted &&
-      models.every((model) =>
-        policy.model_rules.some(
-          (rule) => rule.model === model && !!rule.route_ids?.length
-        )
-      ))
+    !custom ||
+    models.every((model) =>
+      policy.model_rules.some(
+        (rule) => rule.model === model && !!rule.route_ids?.length
+      )
+    )
   )
 }
