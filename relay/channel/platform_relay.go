@@ -129,7 +129,7 @@ func PlatformRelayChannel(info *common.RelayInfo) bool {
 
 // Relay identity is server-owned. Client header passthrough and channel overrides
 // cannot substitute a different key policy or payer.
-func injectPlatformRelayHeaders(headers map[string]string, info *common.RelayInfo) error {
+func injectPlatformRelayHeaders(headers map[string]string, info *common.RelayInfo, clientUserAgent string) error {
 	cfg := loadPlatformRelayConfig()
 	if info == nil || info.IsChannelTest {
 		return nil
@@ -159,6 +159,9 @@ func injectPlatformRelayHeaders(headers map[string]string, info *common.RelayInf
 	headers[platformRelaySecretHeader] = cfg.secret
 	headers[platformRelayUserHeader] = userID
 	headers[service.PlatformKeyContextHeader] = policy
+	if userAgent := service.PlatformClientUserAgent(clientUserAgent); userAgent != "" {
+		headers[service.PlatformClientUserAgentHeader] = userAgent
+	}
 	return nil
 }
 

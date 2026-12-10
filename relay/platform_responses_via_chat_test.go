@@ -250,3 +250,51 @@ func TestPlatformClaudeNativeMessagesPreserveRequestAndSSE(t *testing.T) {
 		})
 	}
 }
+
+// The platform's chat stream may refuse a converted turn in its first frame (HTTP 200 is only the
+// envelope). A Messages client has heard nothing yet and gets the status the frame names with Anthropic's
+// error type, not 502; a Responses stream fails in-stream with the platform's own code and status.
+func TestConvertedStreamsAnswerAFirstFrameRefusalWithItsStatus(t *testing.T) {
+	old := constant.StreamingTimeout
+	constant.StreamingTimeout = 30
+	t.Cleanup(func() { constant.StreamingTimeout = old })
+	frame := func(status int, errType, message string) string {
+		return "data: " + mustJSON(t, map[string]any{"error": map[string]any{"type": errType, "code": errType, "message": message}, "status": status}) + "\n\n"
+	}
+	for _, tc := range []struct {
+		name, reply, wantType string
+		status                int
+	}{
+		{"rate limited", frame(429, "rate_limit_exceeded", "上游繁忙"), "rate_limit_error", 429},
+		{"context overflow without status", "data: " + `{"error":{"type":"upstream_error","message":"prompt is too long: 1153638 tokens > 1000000 maximum"}}` + "\n\n", "invalid_request_error", 400},
+		{"no status", "data: " + `{"error":{"type":"upstream_error","message":"broken"}}` + "\n\n", "api_error", 502},
+	} {
+		t.Run("messages "+tc.name, func(t *testing.T) {
+			server, _ := platformChatServer(t, "text/event-stream", tc.reply)
+			c, _, info := platformResponsesContext(true, server.URL)
+			info.RelayFormat = relaytypes.RelayFormatClaude
+			info.DisablePing = true
+			resp, err := http.Get(server.URL)
+			require.NoError(t, err)
+			_, apiErr := openaichannel.OaiStreamHandler(c, info, resp)
+			require.NotNil(t, apiErr)
+			assert.Equal(t, tc.status, apiErr.StatusCode)
+			assert.Equal(t, tc.wantType, apiErr.ToClaudeError().Type)
+			assert.False(t, c.Writer.Written())
+		})
+	}
+	t.Run("responses", func(t *testing.T) {
+		server, _ := platformChatServer(t, "text/event-stream", frame(400, "invalid_request_error", "Penalty is not enabled for this model"))
+		c, recorder, info := platformResponsesContext(true, server.URL)
+		info.DisablePing = true
+		adaptor := &openaichannel.Adaptor{}
+		adaptor.Init(info)
+		_, apiErr := platformResponsesViaChat(c, info, adaptor, platformResponsesRequest(true))
+		require.NotNil(t, apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+		assert.Equal(t, "invalid_request_error", apiErr.ToOpenAIError().Type)
+		assert.Contains(t, recorder.Body.String(), "event: response.failed")
+		assert.Contains(t, recorder.Body.String(), `"code":"invalid_request_error"`)
+		assert.NotContains(t, recorder.Body.String(), "server_error")
+	})
+}

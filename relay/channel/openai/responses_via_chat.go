@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -92,9 +93,9 @@ func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		}
 		return true
 	}
-	failResponsesStream := func(err error) bool {
-		streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry())
-		failureResults, handled := state.FailResponsesStream("server_error", err.Error(), "")
+	failResponsesStreamWith := func(apiErr *types.NewAPIError, code string) bool {
+		streamErr = apiErr
+		failureResults, handled := state.FailResponsesStream(code, apiErr.Error(), "")
 		if !handled {
 			return false
 		}
@@ -110,6 +111,9 @@ func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		}
 		return true
 	}
+	failResponsesStream := func(err error) bool {
+		return failResponsesStreamWith(types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusBadGateway, types.ErrOptionWithSkipRetry()), "server_error")
+	}
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		if streamErr != nil {
@@ -117,14 +121,24 @@ func OaiChatToResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return
 		}
 
-		var errorResp dto.OpenAITextResponse
+		var errorResp struct {
+			dto.OpenAITextResponse
+			Status json.RawMessage `json:"status"`
+		}
 		if err := common.UnmarshalJsonStr(data, &errorResp); err == nil {
 			if oaiError := errorResp.GetOpenAIError(); oaiError != nil && oaiError.Type != "" {
-				if failResponsesStream(fmt.Errorf("%s", oaiError.Message)) {
+				// The failed response keeps the platform's own error code and status (a context overflow stays
+				// context_length_exceeded / 400), not a generic server_error.
+				apiErr := types.WithOpenAIError(*oaiError, streamErrorStatus(errorResp.Status, oaiError), types.ErrOptionWithSkipRetry())
+				code := fmt.Sprint(oaiError.Code)
+				if oaiError.Code == nil || code == "" {
+					code = oaiError.Type
+				}
+				if failResponsesStreamWith(apiErr, code) {
 					sr.Stop(streamErr)
 					return
 				}
-				streamErr = types.WithOpenAIError(*oaiError, resp.StatusCode)
+				streamErr = apiErr
 				sr.Stop(streamErr)
 				return
 			}

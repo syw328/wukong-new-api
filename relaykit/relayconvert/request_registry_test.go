@@ -755,3 +755,32 @@ func TestClaudeToolResultImagesKeepTheirModality(t *testing.T) {
 	require.Len(t, parts, 2)
 	assert.Equal(t, "data:image/png;base64,aGVsbG8=", parts[1].GetImageMedia().Url)
 }
+
+// A Claude Code history converted to Chat keeps every turn's words: signed and redacted thinking has
+// no Chat form and is left out, a compaction summary becomes text, context_management is not sent.
+func TestClaudeHistoryWithNativeOnlyBlocksConvertsToChat(t *testing.T) {
+	req := &dto.ClaudeRequest{Model: "gpt-test", ContextManagement: mustRawMessage(t, map[string]any{
+		"edits": []map[string]any{{"type": "clear_thinking_20251015"}},
+	}), Messages: []dto.ClaudeMessage{
+		{Role: "user", Content: []dto.ClaudeMediaMessage{{Type: "compaction", Content: "earlier: user asked for a sort"}}},
+		{Role: "assistant", Content: []dto.ClaudeMediaMessage{
+			{Type: "thinking", Thinking: kitutil.GetPointer("plan"), Signature: "sig"},
+			{Type: "redacted_thinking", Data: "opaque"},
+			{Type: "text", Text: kitutil.GetPointer("done")},
+		}},
+		{Role: "user", Content: "next"},
+	}}
+	result, err := ConvertRequest(nil, &convmeta.Values{}, types.RelayFormatOpenAI, req)
+	require.NoError(t, err)
+	chat := result.Value.(*dto.GeneralOpenAIRequest)
+	require.Len(t, chat.Messages, 3)
+	assert.Equal(t, "earlier: user asked for a sort", chat.Messages[0].ParseContent()[0].Text)
+	assistant := chat.Messages[1].ParseContent()
+	require.Len(t, assistant, 1)
+	assert.Equal(t, "done", assistant[0].Text)
+	body, err := kitutil.Marshal(chat)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "context_management")
+	assert.NotContains(t, string(body), "opaque")
+	assert.NotContains(t, string(body), "sig")
+}

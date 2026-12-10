@@ -580,6 +580,7 @@ func TestPortalMessagesCountForwardsRawInputAndOwnedKeyPolicy(t *testing.T) {
 	f.reply = func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "2023-06-01", r.Header.Get("anthropic-version"))
 		assert.Equal(t, "compact-test", r.Header.Get("anthropic-beta"))
+		assert.Equal(t, "claude-cli/2.1.0 (external, cli)", r.Header.Get("X-Platform-Client-User-Agent"), "the platform learns the real client")
 		w.Header().Set("X-Token-Count-Source", "estimate")
 		_, _ = io.WriteString(w, `{"input_tokens":212}`)
 	}
@@ -590,6 +591,7 @@ func TestPortalMessagesCountForwardsRawInputAndOwnedKeyPolicy(t *testing.T) {
 		r.Header.Set("x-api-key", token)
 		r.Header.Set("anthropic-version", "2023-06-01")
 		r.Header.Set("anthropic-beta", "compact-test")
+		r.Header.Set("User-Agent", "claude-cli/2.1.0 (external, cli)\r\n")
 		return f.send(r, token)
 	}
 	resp := send("sk-nativeowner")

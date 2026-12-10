@@ -293,7 +293,11 @@ func processHeaderOverride(info *common.RelayInfo, c *gin.Context) (map[string]s
 
 		headerOverride[key] = value
 	}
-	if err := injectPlatformRelayHeaders(headerOverride, info); err != nil {
+	clientUserAgent := ""
+	if c != nil && c.Request != nil {
+		clientUserAgent = c.Request.UserAgent()
+	}
+	if err := injectPlatformRelayHeaders(headerOverride, info, clientUserAgent); err != nil {
 		return nil, types.NewError(err, types.ErrorCodeChannelHeaderOverrideInvalid)
 	}
 	return headerOverride, nil

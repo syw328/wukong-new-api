@@ -13,6 +13,20 @@ import (
 
 const PlatformKeyContextHeader = "X-Platform-Key-Context"
 
+// PlatformClientUserAgentHeader carries the caller's own User-Agent to the platform, which sees
+// only this portal's Go client otherwise. Printable ASCII, at most 512 bytes; empty is omitted.
+const PlatformClientUserAgentHeader = "X-Platform-Client-User-Agent"
+
+func PlatformClientUserAgent(userAgent string) string {
+	value := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e {
+			return -1
+		}
+		return r
+	}, userAgent)
+	return strings.TrimSpace(value[:min(len(value), 512)])
+}
+
 // Read the current owned token row for each new quote/submission. In-flight
 // work and result polling keep their frozen authorization; a stale token cache
 // must never re-enable a model or strategy that its owner just removed.

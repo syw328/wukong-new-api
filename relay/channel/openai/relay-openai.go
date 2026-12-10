@@ -1,9 +1,11 @@
 package openai
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -128,6 +130,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 		// request, never an empty completion to bill from estimated input.
 		var frame struct {
 			dto.GeneralErrorResponse
+			Status  json.RawMessage `json:"status"`
 			Choices []struct {
 				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
@@ -145,12 +148,14 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			if upstreamError.Message == "" {
 				upstreamError.Message = "Upstream stream returned an error"
 			}
-			status := http.StatusBadGateway
-			if upstreamError.Code == "context_length_exceeded" || upstreamError.Type == "context_length_exceeded" ||
-				strings.HasPrefix(strings.ToLower(upstreamError.Message), "prompt is too long:") {
-				status = http.StatusBadRequest
+			status := streamErrorStatus(frame.Status, upstreamError)
+			if info.RelayFormat == types.RelayFormatClaude {
+				// A Messages client converted to chat reads Anthropic's error types; the status says which.
+				streamError = types.WithClaudeError(types.ClaudeError{Type: types.ClaudeErrorTypeForStatus(status), Message: upstreamError.Message},
+					status, types.ErrOptionWithSkipRetry())
+			} else {
+				streamError = types.WithOpenAIError(*upstreamError, status, types.ErrOptionWithSkipRetry())
 			}
-			streamError = types.WithOpenAIError(*upstreamError, status, types.ErrOptionWithSkipRetry())
 			sr.Stop(streamError)
 			return
 		}
@@ -239,6 +244,20 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	}
 
 	return usage, nil
+}
+
+// streamErrorStatus is the HTTP status an SSE error frame stands for when nothing reached the
+// client yet: the platform puts the status it would have answered in the frame; a context
+// overflow is the caller's request (400) whatever the relay says; anything else is a bad gateway.
+func streamErrorStatus(raw json.RawMessage, upstreamError *types.OpenAIError) int {
+	if fmt.Sprint(upstreamError.Code) == "context_length_exceeded" || upstreamError.Type == "context_length_exceeded" ||
+		strings.HasPrefix(strings.ToLower(upstreamError.Message), "prompt is too long") {
+		return http.StatusBadRequest
+	}
+	if status, err := strconv.Atoi(string(raw)); err == nil && status >= 400 && status <= 599 {
+		return status
+	}
+	return http.StatusBadGateway
 }
 
 func collectStreamFunctionCallNames(data string, seen map[string]struct{}, names *[]string) {

@@ -23,6 +23,35 @@ type ClaudeError struct {
 	Message string `json:"message,omitempty"`
 }
 
+// ClaudeErrorTypeForStatus is Anthropic's error type for an HTTP status, as the platform's
+// Messages relay names it (server/public-api/publicMessagesRelayService.js).
+func ClaudeErrorTypeForStatus(status int) string {
+	switch status {
+	case 400:
+		return "invalid_request_error"
+	case 401:
+		return "authentication_error"
+	case 402:
+		return "billing_error"
+	case 403:
+		return "permission_error"
+	case 404:
+		return "not_found_error"
+	case 413:
+		return "request_too_large"
+	case 429:
+		return "rate_limit_error"
+	case 504:
+		return "timeout_error"
+	case 529:
+		return "overloaded_error"
+	}
+	if status >= 500 {
+		return "api_error"
+	}
+	return "invalid_request_error"
+}
+
 type ErrorType string
 
 const (

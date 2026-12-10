@@ -100,6 +100,9 @@ func relayPlatformRequest(c *gin.Context, path string, body io.Reader, size int6
 	if keyContext != "" {
 		request.Header.Set(service.PlatformKeyContextHeader, keyContext)
 	}
+	if userAgent := service.PlatformClientUserAgent(c.Request.UserAgent()); userAgent != "" {
+		request.Header.Set(service.PlatformClientUserAgentHeader, userAgent)
+	}
 	request.Header.Set("Authorization", "Bearer "+key)
 	response, err := platformNativeClient.Do(request)
 	if err != nil {

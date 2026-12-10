@@ -176,6 +176,12 @@ func ClaudeMessagesRequestToOpenAIChat(claudeRequest dto.ClaudeRequest, info con
 						CacheControl: mediaMsg.CacheControl,
 					}
 					mediaMessages = append(mediaMessages, message)
+				case "compaction":
+					// The summary that replaces the earlier turns; dropping it would drop that context.
+					// Signed or redacted thinking has no Chat form and is left out, as is context_management.
+					if summary := mediaMsg.GetStringContent(); summary != "" {
+						mediaMessages = append(mediaMessages, dto.MediaContent{Type: "text", Text: summary})
+					}
 				case "image":
 					image, err := chatImagePart(mediaMsg)
 					if err != nil {
