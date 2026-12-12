@@ -394,11 +394,11 @@ func taskSubmissionRelayInfo(billing relaycommon.BillingSettler) *relaycommon.Re
 	}
 }
 
-// Uses the real submit adaptor, expression evaluator, BillingSession, task row
-// and consume log. Set TEST_TASK_DB_DIALECT plus TEST_MYSQL_DSN or
-// TEST_POSTGRES_DSN to exercise the same contract on an external test database.
+// Set TEST_TASK_DB_DIALECT plus TEST_MYSQL_DSN or TEST_POSTGRES_DSN
+// to exercise the same contract on an external test database.
 // Unique table prefixes keep the fixture isolated from all existing tables.
-func TestImmediateTaskSettlementDatabase(t *testing.T) {
+func setupTaskTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
 	dialect := common.DatabaseType(os.Getenv("TEST_TASK_DB_DIALECT"))
 	var driver gorm.Dialector
 	switch dialect {
@@ -442,6 +442,12 @@ func TestImmediateTaskSettlementDatabase(t *testing.T) {
 		common.RedisEnabled, common.MemoryCacheEnabled, common.BatchUpdateEnabled, common.LogConsumeEnabled, common.DataExportEnabled = oldRedis, oldMemory, oldBatch, oldConsume, oldExport
 	})
 
+	return db
+}
+
+// Uses the real submit adaptor, expression evaluator, BillingSession, task row and consume log.
+func TestImmediateTaskSettlementDatabase(t *testing.T) {
+	db := setupTaskTestDatabase(t)
 	const expression = `u("units") == 7 ? tier("missing", u("missing") * 1.0) : u("units") == 8 ? tier("invalid", -1.0) : u("units") > 3 ? tier("bulk", u("units") * 0.01) : tier("small", u("units") * 0.01)`
 	withTieredBillingConfig(t, map[string]string{"document-model": "tiered_expr"}, map[string]string{"document-model": expression})
 	const source = `

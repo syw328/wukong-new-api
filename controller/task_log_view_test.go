@@ -135,3 +135,46 @@ func TestTaskLogDTOKeepsFailureReasonAndDoesNotMarkPluginTaskLegacy(t *testing.T
 	assert.Empty(t, pluginView.ResultURL)
 	assert.Empty(t, pluginView.FailReason)
 }
+
+func TestTaskLogPlatformMediaUnknown(t *testing.T) {
+	db := setupTaskTestDatabase(t)
+	unknown := []byte(`{"status":"unknown"}`)
+	rows := []model.Task{
+		{UserId: 1, TaskID: "review", Platform: "platform-media", Status: model.TaskStatusInProgress, Data: unknown},
+		{UserId: 2, TaskID: "other-user", Platform: "platform-media", Status: model.TaskStatusInProgress, Data: unknown},
+		{UserId: 1, TaskID: "other-platform", Platform: "other", Status: model.TaskStatusInProgress, Data: unknown},
+		{UserId: 1, TaskID: "missing-data", Platform: "platform-media", Status: model.TaskStatusInProgress},
+		{UserId: 1, TaskID: "missing-platform", Status: model.TaskStatusInProgress, Data: unknown},
+		{UserId: 1, TaskID: "native", Platform: "other", Status: model.TaskStatusUnknown},
+		{UserId: 1, TaskID: "done", Platform: "platform-media", Status: model.TaskStatusSuccess, Data: unknown},
+		{UserId: 1, TaskID: "failed", Platform: "platform-media", Status: model.TaskStatusFailure, Data: unknown},
+	}
+	require.NoError(t, db.Create(&rows).Error)
+	require.NoError(t, db.Model(&model.Task{}).Where("task_id = ?", "missing-platform").Update("platform", nil).Error)
+	for _, tc := range []struct {
+		status string
+		ids    []string
+	}{
+		{model.TaskStatusUnknown, []string{"native", "review"}},
+		{model.TaskStatusInProgress, []string{"missing-platform", "missing-data", "other-platform"}},
+		{model.TaskStatusSuccess, []string{"done"}},
+		{model.TaskStatusFailure, []string{"failed"}},
+	} {
+		params := model.SyncTaskQueryParams{Status: tc.status}
+		items := model.TaskGetAllUserTask(1, 0, 10, params)
+		assert.Equal(t, int64(len(tc.ids)), model.TaskCountAllUserTask(1, params))
+		require.Len(t, items, len(tc.ids))
+		for i, dto := range tasksToDto(items, false, common.RoleCommonUser) {
+			assert.Equal(t, tc.ids[i], dto.TaskID)
+			assert.Equal(t, tc.status, dto.Status)
+		}
+	}
+	params := model.SyncTaskQueryParams{Status: model.TaskStatusUnknown, Platform: "platform-media"}
+	assert.Equal(t, int64(2), model.TaskCountAllTasks(params))
+	page := model.TaskGetAllTasks(1, 1, params)
+	require.Len(t, page, 1)
+	view := tasksToDto(page, false, common.RoleAdminUser)[0]
+	assert.Equal(t, "review", view.TaskID)
+	assert.Equal(t, model.TaskStatusUnknown, view.Status)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusInProgress), page[0].Status)
+}

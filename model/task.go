@@ -12,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"gorm.io/gorm"
 )
 
 type TaskStatus string
@@ -269,85 +270,95 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 	return t
 }
 
-func TaskGetAllUserTask(userId int, startIdx int, num int, queryParams SyncTaskQueryParams) []*Task {
+// 平台待核对任务仍用 IN_PROGRESS 轮询，只有门户任务日志展示 UNKNOWN。
+func (t *Task) LogStatus() string {
+	var data struct {
+		Status string `json:"status"`
+	}
+	if t.Platform == "platform-media" && t.Status == TaskStatusInProgress && t.GetData(&data) == nil && data.Status == "unknown" {
+		return TaskStatusUnknown
+	}
+	return string(t.Status)
+}
+
+func taskLogQuery(params SyncTaskQueryParams) *gorm.DB {
+	query := DB.Model(&Task{})
+	if params.Platform != "" {
+		query = query.Where("platform = ?", params.Platform)
+	}
+	if params.TaskID != "" {
+		query = query.Where("task_id = ?", params.TaskID)
+	}
+	if params.Action != "" {
+		query = query.Where("action = ?", params.Action)
+	}
+	if params.StartTimestamp != 0 {
+		query = query.Where("submit_time >= ?", params.StartTimestamp)
+	}
+	if params.EndTimestamp != 0 {
+		query = query.Where("submit_time <= ?", params.EndTimestamp)
+	}
+	switch params.Status {
+	case "":
+		return query
+	case TaskStatusInProgress, TaskStatusUnknown:
+		status := "CASE WHEN json_valid(data) THEN json_extract(data, '$.status') END"
+		if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
+			status = "data->>'status'"
+		} else if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
+			status = "JSON_UNQUOTE(JSON_EXTRACT(data, '$.status'))"
+		}
+		unknown := "COALESCE(platform = 'platform-media' AND " + status + " = 'unknown', FALSE)"
+		if params.Status == TaskStatusUnknown {
+			return query.Where("(status = ? OR (status = ? AND "+unknown+"))", TaskStatusUnknown, TaskStatusInProgress)
+		}
+		return query.Where("status = ? AND NOT "+unknown, TaskStatusInProgress)
+	default:
+		return query.Where("status = ?", params.Status)
+	}
+}
+
+func adminTaskLogQuery(params SyncTaskQueryParams) *gorm.DB {
+	query := taskLogQuery(params)
+	if params.ChannelID != "" {
+		query = query.Where("channel_id = ?", params.ChannelID)
+	}
+	if params.UserID != "" {
+		query = query.Where("user_id = ?", params.UserID)
+	}
+	if len(params.UserIDs) != 0 {
+		query = query.Where("user_id IN ?", params.UserIDs)
+	}
+	return query
+}
+
+func TaskGetAllUserTask(userId int, startIdx int, num int, params SyncTaskQueryParams) []*Task {
 	var tasks []*Task
-	var err error
-
-	// 初始化查询构建器
-	query := DB.Where("user_id = ?", userId)
-
-	if queryParams.TaskID != "" {
-		query = query.Where("task_id = ?", queryParams.TaskID)
-	}
-	if queryParams.Action != "" {
-		query = query.Where("action = ?", queryParams.Action)
-	}
-	if queryParams.Status != "" {
-		query = query.Where("status = ?", queryParams.Status)
-	}
-	if queryParams.Platform != "" {
-		query = query.Where("platform = ?", queryParams.Platform)
-	}
-	if queryParams.StartTimestamp != 0 {
-		// 假设您已将前端传来的时间戳转换为数据库所需的时间格式，并处理了时间戳的验证和解析
-		query = query.Where("submit_time >= ?", queryParams.StartTimestamp)
-	}
-	if queryParams.EndTimestamp != 0 {
-		query = query.Where("submit_time <= ?", queryParams.EndTimestamp)
-	}
-
-	// 获取数据
-	err = query.Omit("channel_id").Order("id desc").Limit(num).Offset(startIdx).Find(&tasks).Error
-	if err != nil {
+	query := taskLogQuery(params).Where("user_id = ?", userId).Omit("channel_id")
+	if err := query.Order("id desc").Limit(num).Offset(startIdx).Find(&tasks).Error; err != nil {
 		return nil
 	}
-
 	return tasks
 }
 
-func TaskGetAllTasks(startIdx int, num int, queryParams SyncTaskQueryParams) []*Task {
+func TaskGetAllTasks(startIdx int, num int, params SyncTaskQueryParams) []*Task {
 	var tasks []*Task
-	var err error
-
-	// 初始化查询构建器
-	query := DB
-
-	// 添加过滤条件
-	if queryParams.ChannelID != "" {
-		query = query.Where("channel_id = ?", queryParams.ChannelID)
-	}
-	if queryParams.Platform != "" {
-		query = query.Where("platform = ?", queryParams.Platform)
-	}
-	if queryParams.UserID != "" {
-		query = query.Where("user_id = ?", queryParams.UserID)
-	}
-	if len(queryParams.UserIDs) != 0 {
-		query = query.Where("user_id in (?)", queryParams.UserIDs)
-	}
-	if queryParams.TaskID != "" {
-		query = query.Where("task_id = ?", queryParams.TaskID)
-	}
-	if queryParams.Action != "" {
-		query = query.Where("action = ?", queryParams.Action)
-	}
-	if queryParams.Status != "" {
-		query = query.Where("status = ?", queryParams.Status)
-	}
-	if queryParams.StartTimestamp != 0 {
-		query = query.Where("submit_time >= ?", queryParams.StartTimestamp)
-	}
-	if queryParams.EndTimestamp != 0 {
-		query = query.Where("submit_time <= ?", queryParams.EndTimestamp)
-	}
-
-	// 获取数据
-	err = query.Order("id desc").Limit(num).Offset(startIdx).Find(&tasks).Error
-	if err != nil {
+	if err := adminTaskLogQuery(params).Order("id desc").Limit(num).Offset(startIdx).Find(&tasks).Error; err != nil {
 		return nil
 	}
-
 	return tasks
+}
+
+func TaskCountAllTasks(params SyncTaskQueryParams) int64 {
+	var total int64
+	adminTaskLogQuery(params).Count(&total)
+	return total
+}
+
+func TaskCountAllUserTask(userId int, params SyncTaskQueryParams) int64 {
+	var total int64
+	taskLogQuery(params).Where("user_id = ?", userId).Count(&total)
+	return total
 }
 
 func GetTimedOutUnfinishedTasks(cutoffUnix int64, limit int) []*Task {
@@ -574,66 +585,6 @@ type TaskQuotaUsage struct {
 	Count float64 `json:"count"`
 }
 
-// TaskCountAllTasks returns total tasks that match the given query params (admin usage)
-func TaskCountAllTasks(queryParams SyncTaskQueryParams) int64 {
-	var total int64
-	query := DB.Model(&Task{})
-	if queryParams.ChannelID != "" {
-		query = query.Where("channel_id = ?", queryParams.ChannelID)
-	}
-	if queryParams.Platform != "" {
-		query = query.Where("platform = ?", queryParams.Platform)
-	}
-	if queryParams.UserID != "" {
-		query = query.Where("user_id = ?", queryParams.UserID)
-	}
-	if len(queryParams.UserIDs) != 0 {
-		query = query.Where("user_id in (?)", queryParams.UserIDs)
-	}
-	if queryParams.TaskID != "" {
-		query = query.Where("task_id = ?", queryParams.TaskID)
-	}
-	if queryParams.Action != "" {
-		query = query.Where("action = ?", queryParams.Action)
-	}
-	if queryParams.Status != "" {
-		query = query.Where("status = ?", queryParams.Status)
-	}
-	if queryParams.StartTimestamp != 0 {
-		query = query.Where("submit_time >= ?", queryParams.StartTimestamp)
-	}
-	if queryParams.EndTimestamp != 0 {
-		query = query.Where("submit_time <= ?", queryParams.EndTimestamp)
-	}
-	_ = query.Count(&total).Error
-	return total
-}
-
-// TaskCountAllUserTask returns total tasks for given user
-func TaskCountAllUserTask(userId int, queryParams SyncTaskQueryParams) int64 {
-	var total int64
-	query := DB.Model(&Task{}).Where("user_id = ?", userId)
-	if queryParams.TaskID != "" {
-		query = query.Where("task_id = ?", queryParams.TaskID)
-	}
-	if queryParams.Action != "" {
-		query = query.Where("action = ?", queryParams.Action)
-	}
-	if queryParams.Status != "" {
-		query = query.Where("status = ?", queryParams.Status)
-	}
-	if queryParams.Platform != "" {
-		query = query.Where("platform = ?", queryParams.Platform)
-	}
-	if queryParams.StartTimestamp != 0 {
-		query = query.Where("submit_time >= ?", queryParams.StartTimestamp)
-	}
-	if queryParams.EndTimestamp != 0 {
-		query = query.Where("submit_time <= ?", queryParams.EndTimestamp)
-	}
-	_ = query.Count(&total).Error
-	return total
-}
 func (t *Task) ToOpenAIVideo() *dto.OpenAIVideo {
 	openAIVideo := dto.NewOpenAIVideo()
 	openAIVideo.ID = t.TaskID
