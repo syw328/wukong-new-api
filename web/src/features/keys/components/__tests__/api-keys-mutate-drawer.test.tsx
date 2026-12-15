@@ -382,7 +382,7 @@ test('custom routing cancellation does not change the key draft', async () => {
     ).toBeNull()
   )
   expect(
-    screen.getByRole('button', { name: /Balanced priority/ })
+    screen.getByRole('button', { name: /Success rate priority/ })
   ).toHaveAttribute('aria-pressed', 'true')
   expect(payloads).toHaveLength(0)
 })
@@ -391,7 +391,7 @@ test('a chosen Key strategy applies to all models without caller strategy overri
   const payloads: Array<Record<string, unknown>> = []
   installApiFixtures(payloads)
   await renderCreateDrawer()
-  fireEvent.click(screen.getByRole('button', { name: /Success rate priority/ }))
+  fireEvent.click(screen.getByRole('button', { name: /Balanced priority/ }))
   fireEvent.click(
     screen.getByRole('button', { name: 'Configure models and routes' })
   )
@@ -405,13 +405,13 @@ test('a chosen Key strategy applies to all models without caller strategy overri
     screen.queryByRole('switch', { name: 'Allow fixed-route requests' })
   ).toBeNull()
   fireEvent.click(findButton('Apply configuration', true))
-  changeInput(getControlByLabel('Name'), 'reliable-key')
+  changeInput(getControlByLabel('Name'), 'balanced-key')
   fireEvent.click(findButton('Save changes', true))
   await waitFor(() => expect(payloads).toHaveLength(1))
   expect(payloads[0]?.routing_policy).toMatchObject({
     mode: 'automatic',
-    default_strategy: 'most_reliable',
-    allowed_strategies: ['most_reliable'],
+    default_strategy: 'balanced',
+    allowed_strategies: ['balanced'],
     model_rules: [],
   })
 })
@@ -462,8 +462,8 @@ test('custom route selection requires routes and saves exact manual order only w
       model_rules: [
         {
           model: 'gpt-image-2',
-          default_strategy: 'balanced',
-          allowed_strategies: ['balanced'],
+          default_strategy: 'most_reliable',
+          allowed_strategies: ['most_reliable'],
           route_order: 'manual',
           route_ids: ['b'.repeat(24), 'a'.repeat(24)],
         },
@@ -483,7 +483,7 @@ test('custom routes restrict models only when the owner turns the whitelist on',
   expect(whitelist).toHaveAttribute('aria-checked', 'false')
   expect(
     screen.getByText(
-      /Other models keep working and pick routes by Balanced priority/
+      /Other models keep working and pick routes by Success rate priority/
     )
   ).toBeVisible()
   fireEvent.click(whitelist)

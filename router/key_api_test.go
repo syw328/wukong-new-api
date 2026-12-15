@@ -174,7 +174,7 @@ func TestManagementKeyAdministersOnlyItsOwnAccount(t *testing.T) {
 	assert.Equal(t, []any{"10.0.0.0/8", "203.0.113.7"}, key["allow_ips"])
 	assert.Equal(t, "2100-01-01T00:00:00Z", key["expires_at"])
 	assert.Equal(t, true, key["api_edit_allowed"])
-	assert.Equal(t, "balanced", key["routing_strategy"], "new keys get the console's default strategy")
+	assert.Equal(t, "most_reliable", key["routing_strategy"], "new keys get the console's default strategy")
 	var saved model.Token
 	require.NoError(t, model.DB.First(&saved, id).Error)
 	assert.Equal(t, 9101, saved.UserId)

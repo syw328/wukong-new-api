@@ -10,7 +10,7 @@ import {
 
 describe('key route draft', () => {
   test('new keys lock the default strategy', () => {
-    expect(newRoutingPolicy().allowed_strategies).toEqual(['balanced'])
+    expect(newRoutingPolicy().allowed_strategies).toEqual(['most_reliable'])
   })
   test('selecting and removing models keeps exact route order without adding other models', () => {
     let value = selectModelRoutes(newRoutingPolicy(), 'image-a', ['b', 'a'])
@@ -28,7 +28,7 @@ describe('key route draft', () => {
     const value = newRoutingPolicy()
     const next = changeRoutingStrategy(value, 'cheapest')
     expect(next.allowed_strategies).toEqual(['cheapest'])
-    expect(value.default_strategy).toBe('balanced')
+    expect(value.default_strategy).toBe('most_reliable')
   })
   test('choosing a strategy replaces legacy caller overrides', () => {
     const value = newRoutingPolicy()

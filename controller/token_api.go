@@ -446,9 +446,9 @@ func CreateManagedKey(c *gin.Context) {
 	now := common.GetTimestamp()
 	token := &model.Token{UserId: c.GetInt("id"), Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now,
 		ExpiredTime: -1, UnlimitedQuota: true}
-	// Same default as the console's new-key drawer: one automatic balanced strategy.
+	// Same default as the console's new-key drawer: one automatic reliability-first strategy.
 	if _, set := fields["routing_policy"]; !set && service.PlatformKeyRoutingEnabled() {
-		fields["routing_policy"] = json.RawMessage(`{"version":2,"mode":"automatic","default_strategy":"balanced","allowed_strategies":["balanced"],"allow_fixed_routes":false,"model_rules":[]}`)
+		fields["routing_policy"] = json.RawMessage(`{"version":2,"mode":"automatic","default_strategy":"most_reliable","allowed_strategies":["most_reliable"],"allow_fixed_routes":false,"model_rules":[]}`)
 	}
 	if field, message := applyKeyAPIFields(token, fields); field != "" {
 		abortKeyAPIField(c, "invalid_request_error", message, field)

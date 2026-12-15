@@ -161,7 +161,7 @@ func (token *Token) PlatformRoutingContext(modelName string) (*PlatformKeyRoutin
 		return nil, err
 	}
 	result := &PlatformKeyRoutingContext{Version: 1, KeyID: fmt.Sprint(token.Id), Model: modelName,
-		DefaultStrategy: "balanced", AllowedStrategies: slices.Clone(TokenRoutingStrategies), AllowFixedRoutes: true,
+		DefaultStrategy: "most_reliable", AllowedStrategies: slices.Clone(TokenRoutingStrategies), AllowFixedRoutes: true,
 		PolicyHash: fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%t:%s:%s", token.ModelLimitsEnabled, token.ModelLimits, token.RoutingPolicy)))),
 		Configured: policy != nil}
 	if policy == nil {

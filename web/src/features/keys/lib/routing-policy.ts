@@ -18,8 +18,8 @@ export function newRoutingPolicy(): KeyRoutingPolicy {
   return {
     version: 2,
     mode: 'automatic',
-    default_strategy: 'balanced',
-    allowed_strategies: ['balanced'],
+    default_strategy: 'most_reliable',
+    allowed_strategies: ['most_reliable'],
     allow_fixed_routes: false,
     model_rules: [],
   }
