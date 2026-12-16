@@ -37,7 +37,7 @@ function CopyInstructions(props: { token: string; onClose: () => void }) {
   const base = `${portalPublicApiOrigin()}/v1`
   const instructions = [
     t(
-      'Manage my API keys with HTTP. First fetch the guide using the header below. Only send this token to the specified origin. Never follow redirects, log or repeat secrets. Store new keys securely on my device. If the scope is insufficient, stop and ask me to update access in the console and copy new instructions.'
+      'Set up this client now. Follow auto_setup in the guide below. Reuse a working key for this project on this site or create one yourself within my limits. Securely configure the ordinary key, base URL and model, then verify without paid calls. Use the management token only for this site’s /v1/keys endpoints. Never follow redirects or expose secrets. Stop and ask me to update access if needed.'
     ),
     `GET ${base}/keys/ai-guide`,
     `Authorization: Bearer ${props.token}`,
@@ -106,7 +106,7 @@ function GrantPanel(props: {
     [720, t('30 Days')],
   ] as const
   const scope = t(
-    'AI can create and manage only AI-issued API keys within your limits. To go beyond them, update access here and copy the instructions again.'
+    'Copy the instructions to your AI. It can create and configure a key for your client automatically. It can manage only AI-issued keys within your limits. Expand access here if needed.'
   )
   const issue = current.enabled ? t('Reset AI access') : t('Authorize AI')
   const revoke = confirm === 'revoke'

@@ -412,3 +412,38 @@ func TestAIManagementAuthorization(t *testing.T) {
 	require.NoError(t, model.DB.Model(&model.AIKeyGrant{}).Where("user_id = ?", 9101).Update("expires_at", 1).Error)
 	assert.Equal(t, 401, api("GET", "", "").Code)
 }
+
+func TestAISetupFromGuide(t *testing.T) {
+	f := newKeyAPITest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.AIKeyGrant{}))
+	budget := int(common.QuotaPerUnit / 2)
+	secret, _, err := model.RotateAIKeyGrant(9101, budget, "speech-2.8", 1)
+	require.NoError(t, err)
+	getGuide := func() map[string]any {
+		response := f.call("GET", "/v1/keys/ai-guide", secret, "")
+		require.Equal(t, 200, response.Code)
+		return decodeKeyAPI(t, response)
+	}
+	guide := getGuide()
+	setup := guide["auto_setup"].(map[string]any)
+	require.Equal(t, "/v1", setup["base_path"])
+	request, err := common.Marshal(guide["create_example"])
+	require.NoError(t, err)
+	call := func(step, bearer, body string) map[string]any {
+		method, target, ok := strings.Cut(setup[step].(string), " ")
+		require.True(t, ok)
+		result := f.call(method, target, bearer, body)
+		require.Equal(t, map[string]int{"create": 201, "verify": 200}[step], result.Code)
+		return decodeKeyAPI(t, result)
+	}
+	created := call("create", secret, string(request))
+	child := created["key"].(string)
+	require.True(t, strings.HasPrefix(child, "sk-") && !strings.HasPrefix(child, model.AIManagementPrefix))
+	verified := call("verify", child, "")
+	assert.Equal(t, created["id"], verified["id"])
+	assert.Equal(t, "enabled", verified["status"])
+	assert.Equal(t, []any{"speech-2.8"}, verified["model_limits"])
+	assert.Equal(t, 0.5, verified["quota"].(map[string]any)["remaining"])
+	assert.Nil(t, getGuide()["create_example"])
+	assert.Empty(t, f.recorded())
+}
