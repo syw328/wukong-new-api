@@ -87,6 +87,8 @@ type RelayInfo struct {
 	// PlatformConvertedStream: a platform chat stream re-encoded here (Messages or Responses clients). The platform's
 	// keepalive comments reach the client unless this portal sends its own pings.
 	PlatformConvertedStream bool
+	// PlatformCallID names this call on the platform (GET /v1/usage/{id}); its real charge replaces the local estimate.
+	PlatformCallID string
 
 	TokenId           int
 	TokenKey          string

@@ -650,7 +650,6 @@
     "Async": "非同期",
     "Async task polling": "非同期タスクのポーリング",
     "Async Task Public Address": "非同期タスクの公開アドレス",
-    "Async task refund": "非同期タスク返金",
     "Asynchronous media API": "Asynchronous media API",
     "At least one model regex pattern is required": "少なくとも1つのモデル正規表現パターンが必要です",
     "At least one valid key source is required": "少なくとも1つの有効なキーソースが必要です",
@@ -6931,6 +6930,15 @@
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V 4",
     "Zoom": "ズーム",
-    "Other models keep working and pick routes by {{strategy}}.": "その他のモデルは引き続き利用でき、「{{strategy}}」でルートを自動選択します。"
+    "Other models keep working and pick routes by {{strategy}}.": "その他のモデルは引き続き利用でき、「{{strategy}}」でルートを自動選択します。",
+    "Pre-charge difference returned": "仮課金の差額返却",
+    "Task failed, pre-charge returned": "タスク失敗、仮課金を返却",
+    "Charged": "実課金",
+    "Charged at your account price": "アカウント価格で課金",
+    "Submission time": "送信時間",
+    "Pre-charge": "仮課金",
+    "Cost at reference price": "参考価格での費用",
+    "The prices above are for reference; your account price applies": "上記の単価は参考用です。実際の料金はアカウント価格によります",
+    "Returned": "返却済み"
   }
 }

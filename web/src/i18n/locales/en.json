@@ -650,7 +650,6 @@
     "Async": "Async",
     "Async task polling": "Async task polling",
     "Async Task Public Address": "Async Task Public Address",
-    "Async task refund": "Async task refund",
     "Asynchronous media API": "Asynchronous media API",
     "At least one model regex pattern is required": "At least one model regex pattern is required",
     "At least one valid key source is required": "At least one valid key source is required",
@@ -6931,6 +6930,15 @@
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
     "Zoom": "Zoom",
-    "Other models keep working and pick routes by {{strategy}}.": "Other models keep working and pick routes by {{strategy}}."
+    "Other models keep working and pick routes by {{strategy}}.": "Other models keep working and pick routes by {{strategy}}.",
+    "Pre-charge difference returned": "Pre-charge difference returned",
+    "Task failed, pre-charge returned": "Task failed, pre-charge returned",
+    "Charged": "Charged",
+    "Charged at your account price": "Charged at your account price",
+    "Submission time": "Submission time",
+    "Pre-charge": "Pre-charge",
+    "Cost at reference price": "Cost at reference price",
+    "The prices above are for reference; your account price applies": "The prices above are for reference; your account price applies",
+    "Returned": "Returned"
   }
 }

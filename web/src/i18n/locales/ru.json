@@ -650,7 +650,6 @@
     "Async": "Асинхронный",
     "Async task polling": "Опрос асинхронных задач",
     "Async Task Public Address": "Публичный адрес асинхронных задач",
-    "Async task refund": "Возврат асинхронной задачи",
     "Asynchronous media API": "Asynchronous media API",
     "At least one model regex pattern is required": "Требуется хотя бы один шаблон регулярного выражения модели",
     "At least one valid key source is required": "Требуется хотя бы один действительный источник ключа",
@@ -6931,6 +6930,15 @@
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
     "Zoom": "Zoom",
-    "Other models keep working and pick routes by {{strategy}}.": "Остальные модели доступны как обычно и выбирают маршрут по стратегии «{{strategy}}»."
+    "Other models keep working and pick routes by {{strategy}}.": "Остальные модели доступны как обычно и выбирают маршрут по стратегии «{{strategy}}».",
+    "Pre-charge difference returned": "Возврат разницы предсписания",
+    "Task failed, pre-charge returned": "Задача не выполнена, предсписание возвращено",
+    "Charged": "Списано",
+    "Charged at your account price": "Списано по цене вашего аккаунта",
+    "Submission time": "Время отправки",
+    "Pre-charge": "Предсписание",
+    "Cost at reference price": "Стоимость по справочной цене",
+    "The prices above are for reference; your account price applies": "Цены выше справочные; применяется цена вашего аккаунта",
+    "Returned": "Возвращено"
   }
 }

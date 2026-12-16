@@ -80,4 +80,11 @@ describe('log cost display', () => {
       screen.getByRole('img', { name: 'Includes tool-call surcharge' })
     ).toHaveAttribute('data-tool-surcharge-indicator', 'true')
   })
+
+  test('says that an async task shows its pre-charge', () => {
+    renderCost({ quota: 5000, other: { is_task: true } })
+    expect(screen.getByText('Pre-charge')).toBeInTheDocument()
+    renderCost({ quota: 3000, other: { is_task: true }, isRefund: true })
+    expect(screen.getByText('Returned')).toBeInTheDocument()
+  })
 })

@@ -73,9 +73,13 @@ function makeLog(other: LogOtherData): UsageLog {
   }
 }
 
-function DetailPreview(props: { other: LogOtherData; isAdmin: boolean }) {
+function DetailPreview(props: {
+  other: LogOtherData
+  isAdmin: boolean
+  type?: number
+}) {
   const table = useReactTable({
-    data: [makeLog(props.other)],
+    data: [{ ...makeLog(props.other), type: props.type ?? 2 }],
     columns: useCommonLogsColumns(props.isAdmin, false),
     getCoreRowModel: getCoreRowModel(),
   })
@@ -364,3 +368,34 @@ test.each(['missing schema', 'unsupported expression', 'unknown tier'])(
     expect(preview.textContent).toBe('Dynamic Pricing · No matching results')
   }
 )
+
+test.each([
+  [
+    { pre_consumed_quota: 66125, actual_quota: 33120 },
+    /^Pre-charge difference returned · Charged .*0\.0662/,
+  ],
+  [{ reason: 'upstream failed' }, /^Task failed, pre-charge returned$/],
+])('a refund row tells a settled task from a failed one', (other, text) => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <DetailPreview other={other} isAdmin={false} type={6} />
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+  expect(screen.getByText(text)).toBeVisible()
+})
+
+test('a call charged at the account price presents list price as reference', () => {
+  render(
+    <I18nextProvider i18n={i18n}>
+      <QueryClientProvider client={client}>
+        <DetailPreview
+          other={{ model_ratio: 2.772, completion_ratio: 5, list_quota: 68560 }}
+          isAdmin={false}
+        />
+      </QueryClientProvider>
+    </I18nextProvider>
+  )
+  expect(screen.getByText('Charged at your account price')).toBeVisible()
+})

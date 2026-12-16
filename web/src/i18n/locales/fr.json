@@ -650,7 +650,6 @@
     "Async": "Asynchrone",
     "Async task polling": "Interrogation des tâches asynchrones",
     "Async Task Public Address": "Adresse publique des tâches asynchrones",
-    "Async task refund": "Remboursement de tâche asynchrone",
     "Asynchronous media API": "Asynchronous media API",
     "At least one model regex pattern is required": "Au moins un modèle de regex est requis",
     "At least one valid key source is required": "Au moins une source de clé valide est requise",
@@ -6931,6 +6930,15 @@
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
     "Zoom": "Zoom",
-    "Other models keep working and pick routes by {{strategy}}.": "Les autres modèles restent utilisables et choisissent leurs routes selon « {{strategy}} »."
+    "Other models keep working and pick routes by {{strategy}}.": "Les autres modèles restent utilisables et choisissent leurs routes selon « {{strategy}} ».",
+    "Pre-charge difference returned": "Différence de précharge restituée",
+    "Task failed, pre-charge returned": "Échec de la tâche, précharge restituée",
+    "Charged": "Débité",
+    "Charged at your account price": "Débité au tarif de votre compte",
+    "Submission time": "Temps d’envoi",
+    "Pre-charge": "Précharge",
+    "Cost at reference price": "Coût au tarif de référence",
+    "The prices above are for reference; your account price applies": "Les prix ci-dessus sont indicatifs ; le tarif de votre compte s’applique",
+    "Returned": "Restitué"
   }
 }

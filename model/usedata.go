@@ -36,6 +36,8 @@ type QuotaDataLogParams struct {
 	TokenID   int
 	ChannelID int
 	NodeName  string
+	// Adjustment corrects the cost of a call that is already counted.
+	Adjustment bool
 }
 
 func UpdateQuotaData() {
@@ -90,6 +92,9 @@ func LogQuotaData(params QuotaDataLogParams) {
 		Count:     1,
 		Quota:     params.Quota,
 		TokenUsed: params.TokenUsed,
+	}
+	if params.Adjustment {
+		quotaData.Count = 0
 	}
 
 	CacheQuotaDataLock.Lock()

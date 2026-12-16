@@ -247,6 +247,11 @@ export interface LogOtherData {
   is_task?: boolean
   task_id?: string
   reason?: string
+  /** An async task is pre-charged; these settle it and the difference is the refund row. */
+  pre_consumed_quota?: number
+  actual_quota?: number
+  /** What list price would have cost; set when the platform charged the account something else. */
+  list_quota?: number
   // Subscription billing fields
   subscription_plan_id?: string
   subscription_plan_title?: string

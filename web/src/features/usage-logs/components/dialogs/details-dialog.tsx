@@ -359,8 +359,22 @@ function BillingBreakdown(props: {
           ))}
         </>
       )}
+      {other.list_quota != null && (
+        <>
+          <DetailRow
+            label={t('Cost at reference price')}
+            value={formatLogQuota(other.list_quota)}
+            mono
+          />
+          <p className='text-muted-foreground text-xs'>
+            {t(
+              'The prices above are for reference; your account price applies'
+            )}
+          </p>
+        </>
+      )}
       <DetailRow
-        label={t('Total Cost')}
+        label={other.is_task === true ? t('Pre-charge') : t('Total Cost')}
         value={formatLogQuota(log.quota)}
         mono
       />
@@ -869,6 +883,20 @@ export function DetailsDialog(props: DetailsDialogProps) {
             )}
             {other.reason && (
               <DetailRow label={t('Reason')} value={other.reason} />
+            )}
+            {other.actual_quota != null && other.pre_consumed_quota != null && (
+              <>
+                <DetailRow
+                  label={t('Pre-charge')}
+                  value={formatLogQuota(other.pre_consumed_quota)}
+                  mono
+                />
+                <DetailRow
+                  label={t('Charged')}
+                  value={formatLogQuota(other.actual_quota)}
+                  mono
+                />
+              </>
             )}
           </DetailSection>
         )}

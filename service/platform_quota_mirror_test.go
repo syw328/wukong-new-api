@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
@@ -160,5 +161,61 @@ func TestPlatformMediaMirrorPreservesTokenBudgetAndOtherWalletContracts(t *testi
 				require.Equal(t, types.ErrorCodeInsufficientUserQuota, err.GetErrorCode())
 			}
 		})
+	}
+}
+
+// An agent's customer pays another price than the visitor's list price: once the platform has the receipt, the log,
+// the key, the account, the channel and the usage chart all carry the real charge, and the list price stays readable.
+func TestPlatformChargeReplacesListPriceEstimate(t *testing.T) {
+	info := seedPlatformMember(t, 9110)
+	t.Setenv("PLATFORM_RELAY_SECRET", platformMirrorTestSecret)
+	t.Setenv("PLATFORM_RELAY_OAUTH_PROVIDER_ID", "1")
+	seedChannel(t, 9110)
+	seedChargedAccounting(t, info.UserId, 9110, info.TokenId, 68560, 1)
+	previousDelays, previousExport := platformChargeDelays, common.DataExportEnabled
+	platformChargeDelays, common.DataExportEnabled = []time.Duration{0, 0, 0}, true
+	t.Cleanup(func() {
+		platformChargeDelays, common.DataExportEnabled = previousDelays, previousExport
+		model.CacheQuotaData = map[string]*model.QuotaData{}
+	})
+	model.CacheQuotaData = map[string]*model.QuotaData{}
+
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/usage/apicall_20261216_real" || r.Header.Get(platformRelayUserHeader) != "usr_platform_member" ||
+			r.Header.Get("Authorization") != "Bearer sk-platform" {
+			http.NotFound(w, r)
+			return
+		}
+		if reads.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"is_final":false,"cost":0}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"is_final":true,"cost":0.153592}`))
+	}))
+	t.Cleanup(server.Close)
+
+	log := &model.Log{UserId: info.UserId, CreatedAt: 1797391132, Type: model.LogTypeConsume, Quota: 68560, TokenId: info.TokenId, ChannelId: 9110}
+	require.NoError(t, model.LOG_DB.Create(log).Error)
+	info.PlatformCallID = "apicall_20261216_real"
+	info.ChannelMeta = &relaycommon.ChannelMeta{ChannelId: 9110, ChannelBaseUrl: server.URL, ApiKey: "sk-platform"}
+	reconcilePlatformCharge(info, log, model.NewLogOther())
+
+	var stored model.Log
+	require.Eventually(t, func() bool {
+		return model.LOG_DB.First(&stored, log.Id).Error == nil && stored.Quota == 76796
+	}, 3*time.Second, 10*time.Millisecond)
+	require.JSONEq(t, `{"list_quota":68560}`, stored.Other)
+	require.Eventually(t, func() bool { return getTokenUsedQuota(t, info.TokenId) == 76796 }, time.Second, 10*time.Millisecond)
+	used, requests := getUserUsageAccounting(t, info.UserId)
+	require.Equal(t, 76796, used)
+	require.Equal(t, 1, requests)
+	require.EqualValues(t, 76796, getChannelUsedQuota(t, 9110))
+	model.CacheQuotaDataLock.Lock()
+	defer model.CacheQuotaDataLock.Unlock()
+	require.Len(t, model.CacheQuotaData, 1)
+	for _, row := range model.CacheQuotaData {
+		require.Equal(t, 8236, row.Quota)
+		require.Zero(t, row.Count)
 	}
 }

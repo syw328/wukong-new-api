@@ -650,7 +650,6 @@
     "Async": "Bất đồng bộ",
     "Async task polling": "Thăm dò tác vụ bất đồng bộ",
     "Async Task Public Address": "Địa chỉ công khai của tác vụ bất đồng bộ",
-    "Async task refund": "Hoàn tiền tác vụ bất đồng bộ",
     "Asynchronous media API": "Asynchronous media API",
     "At least one model regex pattern is required": "Cần ít nhất một mẫu regex mô hình",
     "At least one valid key source is required": "Cần ít nhất một nguồn khóa hợp lệ",
@@ -6931,6 +6930,15 @@
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
     "Zoom": "Zoom",
-    "Other models keep working and pick routes by {{strategy}}.": "Các mô hình khác vẫn dùng được và tự chọn tuyến theo «{{strategy}}»."
+    "Other models keep working and pick routes by {{strategy}}.": "Các mô hình khác vẫn dùng được và tự chọn tuyến theo «{{strategy}}».",
+    "Pre-charge difference returned": "Hoàn phần chênh lệch tạm trừ",
+    "Task failed, pre-charge returned": "Tác vụ thất bại, đã hoàn khoản tạm trừ",
+    "Charged": "Thực trừ",
+    "Charged at your account price": "Trừ theo giá tài khoản của bạn",
+    "Submission time": "Thời gian gửi",
+    "Pre-charge": "Tạm trừ",
+    "Cost at reference price": "Chi phí theo giá tham khảo",
+    "The prices above are for reference; your account price applies": "Giá ở trên chỉ để tham khảo; áp dụng giá tài khoản của bạn",
+    "Returned": "Đã hoàn lại"
   }
 }

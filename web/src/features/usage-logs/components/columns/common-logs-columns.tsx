@@ -141,7 +141,14 @@ function buildTypeDetailSegments(
   }
 
   if (log.type === 6) {
-    return [{ text: t('Async task refund') }]
+    if (other?.actual_quota != null) {
+      return [
+        {
+          text: `${t('Pre-charge difference returned')} · ${t('Charged')} ${formatLogQuota(other.actual_quota)}`,
+        },
+      ]
+    }
+    return [{ text: t('Task failed, pre-charge returned') }]
   }
 
   if (log.type !== 2) return []
@@ -282,8 +289,12 @@ function buildTypeDetailSegments(
           formatPriceCompact(inputPriceUSD * other.completion_ratio)
         )
       }
+      if (other.list_quota != null) {
+        segments.push({ text: t('Charged at your account price') })
+      }
       segments.push({
-        text: `${t('Standard')} · ${formatPriceList(baseEntries, true)}`,
+        text: `${other.list_quota == null ? t('Standard') : t('Reference price')} · ${formatPriceList(baseEntries, true)}`,
+        muted: other.list_quota != null,
       })
 
       if (hasAnyCacheTokens(other)) {
@@ -756,7 +767,13 @@ export function useCommonLogsColumns(
 
         const quota = row.getValue('quota') as number
         const other = parseLogOther(log.other)
-        return <LogCostDisplay quota={quota} other={other} />
+        return (
+          <LogCostDisplay
+            quota={quota}
+            other={other}
+            isRefund={log.type === 6}
+          />
+        )
       },
     },
 
@@ -776,6 +793,7 @@ export function useCommonLogsColumns(
             completionTokens={log.completion_tokens}
             frtMs={other?.frt}
             isStream={log.is_stream}
+            isTask={other?.is_task === true}
           />
         )
       },

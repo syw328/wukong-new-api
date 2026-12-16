@@ -36,6 +36,7 @@ import type { LogOtherData } from '../types'
 interface LogCostDisplayProps {
   quota: number
   other: LogOtherData | null
+  isRefund?: boolean
 }
 
 function splitQuotaDisplay(value: string): { prefix: string; amount: string } {
@@ -118,6 +119,7 @@ function SubscriptionBadge(props: { quota: number }) {
 }
 
 export function LogCostDisplay(props: LogCostDisplayProps) {
+  const { t } = useTranslation()
   const isSubscription = props.other?.billing_source === 'subscription'
   const showToolSurcharge = hasToolSurcharge(props.other)
 
@@ -125,6 +127,11 @@ export function LogCostDisplay(props: LogCostDisplayProps) {
     return (
       <div className='flex flex-col gap-0.5'>
         <QuotaBadge quota={props.quota} />
+        {props.other?.is_task === true && (
+          <span className='text-muted-foreground text-[11px]'>
+            {props.isRefund ? t('Returned') : t('Pre-charge')}
+          </span>
+        )}
       </div>
     )
   }

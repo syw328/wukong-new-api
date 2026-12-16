@@ -113,12 +113,17 @@ func ApplyTaskQuotaSettlement(task *Task, actualQuota int, log *Log) error {
 				}
 			}
 		}
-		if log != nil && log.Type == LogTypeConsume && common.LogConsumeEnabled && common.DataExportEnabled {
+		if log != nil && common.LogConsumeEnabled && common.DataExportEnabled {
 			node := stored.PrivateData.NodeName
 			if node == "" {
 				node = common.NodeName
 			}
-			LogQuotaData(QuotaDataLogParams{UserID: log.UserId, Username: log.Username, ModelName: log.ModelName, Quota: log.Quota, CreatedAt: log.CreatedAt, UseGroup: log.Group, TokenID: log.TokenId, ChannelID: log.ChannelId, NodeName: node})
+			// The pre-charge was charted in the hour of submission; its correction belongs to the same hour.
+			chartedAt := stored.SubmitTime
+			if chartedAt <= 0 {
+				chartedAt = log.CreatedAt
+			}
+			LogQuotaData(QuotaDataLogParams{UserID: log.UserId, Username: log.Username, ModelName: log.ModelName, Quota: appliedDelta, CreatedAt: chartedAt, UseGroup: log.Group, TokenID: log.TokenId, ChannelID: log.ChannelId, NodeName: node, Adjustment: true})
 		}
 	}
 	return FlushTaskBillingLog(task)

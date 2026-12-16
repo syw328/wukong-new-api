@@ -650,7 +650,6 @@
     "Async": "異步",
     "Async task polling": "異步任務輪詢",
     "Async Task Public Address": "非同步任務對外地址",
-    "Async task refund": "異步任務退款",
     "Asynchronous media API": "Asynchronous media API",
     "At least one model regex pattern is required": "至少需要一個模型正則匹配模式",
     "At least one valid key source is required": "至少需要一個有效的金鑰來源",
@@ -6931,6 +6930,15 @@
     "Zhipu GLM": "智譜GLM",
     "Zhipu V4": "智譜 V4",
     "Zoom": "縮放",
-    "Other models keep working and pick routes by {{strategy}}.": "其他模型照常可用，按「{{strategy}}」自動選線。"
+    "Other models keep working and pick routes by {{strategy}}.": "其他模型照常可用，按「{{strategy}}」自動選線。",
+    "Pre-charge difference returned": "預扣差額退回",
+    "Task failed, pre-charge returned": "任務失敗，預扣已退回",
+    "Charged": "實扣",
+    "Charged at your account price": "按你的帳戶價格實扣",
+    "Submission time": "提交耗時",
+    "Pre-charge": "預扣",
+    "Cost at reference price": "按參考價計算",
+    "The prices above are for reference; your account price applies": "上面的單價僅供參考，費用以你的帳戶價格為準",
+    "Returned": "已退回"
   }
 }

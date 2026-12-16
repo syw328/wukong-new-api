@@ -567,8 +567,10 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 	// The platform names each chat, Responses or Messages call in X-Task-Id for
 	// GET /v1/usage/{task_id}; it is the one platform header passed on here.
+	info.PlatformCallID = ""
 	if taskID := resp.Header.Get("X-Task-Id"); PlatformRelayChannel(info) && platformTaskID.MatchString(taskID) {
 		c.Writer.Header().Set("X-Task-Id", taskID)
+		info.PlatformCallID = taskID
 	}
 
 	_ = req.Body.Close()

@@ -1807,3 +1807,37 @@ func TestTaskRefundRollsBackAllAccountingWhenTokenWriteFails(t *testing.T) {
 	require.Zero(t, getTaskQuota(t, task.ID))
 	require.EqualValues(t, 1, countLogs(t))
 }
+
+// A pre-charge and its refund are two log rows; the page total and the usage chart show what the task cost.
+func TestSettledTaskUsageCountsActualCostOnce(t *testing.T) {
+	truncate(t)
+	const id, preCharge, actual = 9120, 66125, 33120
+	seedUser(t, id, 1_000_000)
+	seedToken(t, id, id, "settled-usage-token", 1_000_000)
+	seedChannel(t, id)
+	seedChargedAccounting(t, id, id, id, preCharge, 1)
+	previousExport := common.DataExportEnabled
+	common.DataExportEnabled, model.CacheQuotaData = true, map[string]*model.QuotaData{}
+	t.Cleanup(func() { common.DataExportEnabled, model.CacheQuotaData = previousExport, map[string]*model.QuotaData{} })
+	task := makeTask(id, id, preCharge, id, BillingSourceWallet, 0)
+	task.SubmitTime = 1797391132
+	require.NoError(t, model.DB.Create(task).Error)
+	require.NoError(t, model.LOG_DB.Create(&model.Log{UserId: id, Username: "test_user", Type: model.LogTypeConsume, Quota: preCharge,
+		CreatedAt: task.SubmitTime}).Error)
+
+	RecalculateTaskQuota(context.Background(), task, actual, "settled")
+
+	stat, err := model.SumUsedQuota(model.LogTypeUnknown, 0, 0, "", "test_user", "", 0, "")
+	require.NoError(t, err)
+	assert.Equal(t, actual, stat.Quota)
+	require.Len(t, model.CacheQuotaData, 1)
+	for _, row := range model.CacheQuotaData {
+		assert.Equal(t, actual-preCharge, row.Quota)
+		assert.Zero(t, row.Count)
+		assert.EqualValues(t, task.SubmitTime-task.SubmitTime%3600, row.CreatedAt)
+	}
+	// Only the refund inside the window is not a negative spend.
+	stat, err = model.SumUsedQuota(model.LogTypeUnknown, task.SubmitTime+1, 0, "", "test_user", "", 0, "")
+	require.NoError(t, err)
+	assert.Zero(t, stat.Quota)
+}
