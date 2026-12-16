@@ -44,6 +44,24 @@ export type PriceRow = {
   longContextRates: Array<{ label: string; amount: number }>
   estimate: { nativeUnit: string; amount: number; unitPrice: number } | null
 }
+// One price a specification sells at; a route served by several upstream channels gives a range.
+export type SpecRate = {
+  unit: BillingUnit
+  label: string
+  min: number
+  max: number
+}
+export type SpecPrices = {
+  // Only the fields that change the price.
+  fields: Array<{
+    name: string
+    label: string
+    options: Array<{ value: Scalar; label: string }>
+  }>
+  // A row without rates is a combination the route does not sell today.
+  rows: Array<{ values: Record<string, Scalar>; rates: SpecRate[] }>
+  complete: boolean
+}
 export type PriceRoute = {
   available?: boolean
   reason?: string
@@ -61,8 +79,10 @@ export type PriceRoute = {
   variants: Array<{
     index: number
     label: string
+    values?: Record<string, Scalar>
     price?: StartingPrice | null
   }>
+  specPrices?: SpecPrices
   fields: PriceField[]
   rows: PriceRow[]
   successRate: number | null

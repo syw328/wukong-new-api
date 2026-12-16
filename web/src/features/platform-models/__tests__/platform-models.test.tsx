@@ -136,7 +136,8 @@ describe('account model price details', () => {
     render(<ModelPrices model='test-image' />)
     expect(screen.getByText('0%')).toBeTruthy()
     expect(screen.getByText('0.0%')).toBeTruthy()
-    expect(screen.getByText('0.06')).toBeTruthy()
+    // The card's starting price and the open price table.
+    expect(screen.getAllByText('0.06')).toHaveLength(2)
     expect(screen.getByText(/Valid until/)).toBeTruthy()
     expect(screen.getByText(/Your account prices/)).toBeTruthy()
     expect(screen.queryByText('100%')).toBeNull()
@@ -204,7 +205,7 @@ it('shows video HD reference prices and one live route without claiming daily lo
     refetch: vi.fn(),
   })
   render(<ModelPrices model='tool-video-enhance' />)
-  expect(screen.getByText('0.08')).toBeTruthy()
+  expect(screen.getAllByText('0.08')).toHaveLength(2)
   expect(screen.getByText('1 routes')).toBeTruthy()
   expect(screen.getByText(/Reference prices checked/)).toBeTruthy()
   expect(screen.queryByText(/Daily price book/)).toBeNull()

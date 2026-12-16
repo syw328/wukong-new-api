@@ -1,6 +1,6 @@
 // Copyright (C) 2026 QuantumNous and contributors. AGPL-3.0-or-later.
 import { Link } from '@tanstack/react-router'
-import { ChevronDown, KeyRound, RefreshCw } from 'lucide-react'
+import { Calculator, ChevronDown, KeyRound, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -34,36 +34,23 @@ import {
 import { useStatus } from '@/hooks/use-status'
 
 import { usePlatformPrices } from './api'
-import { formatPriceBookDate, routePriceOrder } from './helpers'
-import { RouteOptionCard } from './route-option-card'
+import { RATE_LABELS, useBillingUnit } from './billing-units'
+import {
+  formatMarketAmount,
+  formatPriceBookDate,
+  routeStartingPrice,
+} from './helpers'
+import { RouteSpecLine, SpecPanel } from './spec-panel'
+import { SpecPriceTable } from './spec-prices'
+import { choiceLabel, specLabel } from './specs'
 import type {
+  ModelType,
   PriceField,
   PriceRoute,
   PriceSelections,
   Scalar,
-  BillingUnit,
-  StartingPrice,
 } from './types'
 
-const RATE_LABELS: Record<string, string> = {
-  input: 'Input',
-  output: 'Output',
-  cachedInput: 'Cached input',
-  cacheWrite: 'Cache write',
-  inputImage: 'Image input',
-  referenceVideo: 'Reference video',
-}
-const FIELD_LABELS: Record<string, string> = {
-  resolution: 'Resolution',
-  size: 'Image size',
-  quality: 'Quality',
-  duration: 'Duration',
-  seconds: 'Duration',
-  aspect_ratio: 'Aspect ratio',
-  audio: 'Audio',
-  generate_audio: 'Audio',
-  text_characters: 'Text characters',
-}
 function amount(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) || value < 0
     ? '—'
@@ -75,9 +62,9 @@ function PriceControl(props: {
   onChange: (value: Scalar) => void
 }) {
   const { t } = useTranslation()
-  const label = t(
-    FIELD_LABELS[props.field.name] || props.field.label || props.field.name
-  )
+  const label = t(specLabel(props.field.name, props.field.label))
+  // A bare number needs its unit; named choices ("5 s") already carry one.
+  const seconds = /^(?:duration|seconds)$/.test(props.field.name)
   const options = props.field.options || []
   if (options.length || ['boolean', 'switch'].includes(props.field.type)) {
     const entries = options.length
@@ -87,8 +74,10 @@ function PriceControl(props: {
           { value: true, label: t('On') },
         ]
     return (
-      <div className='space-y-2'>
-        <Label htmlFor={props.id}>{label}</Label>
+      <div className='space-y-1.5'>
+        <Label className='text-muted-foreground text-xs' htmlFor={props.id}>
+          {label}
+        </Label>
         <Select
           value={String(props.field.value ?? '')}
           onValueChange={(raw) => {
@@ -97,12 +86,21 @@ function PriceControl(props: {
           }}
         >
           <SelectTrigger id={props.id} className='w-full'>
-            <SelectValue />
+            <SelectValue>
+              {t(
+                choiceLabel(
+                  entries.find(
+                    (entry) => entry.value === props.field.value
+                  ) ?? { value: props.field.value, label: '' },
+                  props.field.name
+                )
+              )}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {entries.map((entry) => (
               <SelectItem key={String(entry.value)} value={String(entry.value)}>
-                {t(entry.label)}
+                {t(choiceLabel(entry, props.field.name))}
               </SelectItem>
             ))}
           </SelectContent>
@@ -111,8 +109,10 @@ function PriceControl(props: {
     )
   }
   return (
-    <div className='space-y-2'>
-      <Label htmlFor={props.id}>{label}</Label>
+    <div className='space-y-1.5'>
+      <Label className='text-muted-foreground text-xs' htmlFor={props.id}>
+        {seconds ? t('{{label}} (seconds)', { label }) : label}
+      </Label>
       <Input
         key={String(props.field.value)}
         id={props.id}
@@ -144,312 +144,460 @@ function RouteKeyLink(props: { model: string; routeId: string }) {
   const { status } = useStatus()
   if (status?.platform_key_routing !== true) return null
   return (
-    <div className='flex justify-end border-t px-4 py-2'>
-      <Button
-        size='sm'
-        variant='outline'
-        nativeButton={false}
-        render={
-          <Link
-            role='link'
-            to='/keys'
-            search={{ route_model: props.model, route_id: props.routeId }}
-          />
-        }
-      >
-        <KeyRound className='size-3.5' aria-hidden />
-        {t('Create a key with this route')}
-      </Button>
+    <Button
+      size='sm'
+      variant='outline'
+      nativeButton={false}
+      render={
+        <Link
+          role='link'
+          to='/keys'
+          search={{ route_model: props.model, route_id: props.routeId }}
+        />
+      }
+    >
+      <KeyRound className='size-3.5' aria-hidden />
+      {t('Create a key with this route')}
+    </Button>
+  )
+}
+
+// One line per published rate: language models by token rate, AI tools by their named tier.
+function RateTable(props: {
+  route: PriceRoute
+  type: ModelType
+  referenceOnly?: boolean
+}) {
+  const { t } = useTranslation()
+  const unit = useBillingUnit(props.type)
+  const route = props.route
+  return (
+    <div className='spec-price-matrix'>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t('Specification')}</TableHead>
+            <TableHead>
+              {t(props.referenceOnly ? 'Reference price' : 'Sale price')}
+            </TableHead>
+            <TableHead>{t('Billing unit')}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {route.rows.flatMap((row) => {
+            const tokenRows =
+              row.tokenRates.length &&
+              (props.type === 'chat' || row.estimate?.nativeUnit === 'tokens')
+            if (tokenRows) {
+              return [
+                ...row.tokenRates.map((rate) => (
+                  <TableRow key={`${row.key}:${rate.label}`}>
+                    <TableCell className='max-w-64 text-xs whitespace-normal'>
+                      {t(row.name)} · {t(RATE_LABELS[rate.label] || rate.label)}
+                      {row.contextThreshold
+                        ? ` (≤ ${row.contextThreshold.toLocaleString()})`
+                        : ''}
+                    </TableCell>
+                    <TableCell className='text-right font-semibold tabular-nums'>
+                      {amount(rate.amount)}
+                    </TableCell>
+                    <TableCell className='text-muted-foreground text-xs'>
+                      {t('credits')} / {t('1M tokens')}
+                    </TableCell>
+                  </TableRow>
+                )),
+                ...row.longContextRates.map((rate) => (
+                  <TableRow key={`${row.key}:long:${rate.label}`}>
+                    <TableCell className='text-xs whitespace-normal'>
+                      {t(row.name)} · {t(RATE_LABELS[rate.label] || rate.label)}{' '}
+                      (&gt; {row.contextThreshold?.toLocaleString()})
+                    </TableCell>
+                    <TableCell className='text-right font-semibold tabular-nums'>
+                      {amount(rate.amount)}
+                    </TableCell>
+                    <TableCell className='text-muted-foreground text-xs'>
+                      {t('credits')} / {t('1M tokens')}
+                    </TableCell>
+                  </TableRow>
+                )),
+              ]
+            }
+            let price = row.estimate?.unitPrice
+            if (row.estimate?.nativeUnit === 'call') {
+              price = row.estimate.amount
+            }
+            if (row.estimate?.nativeUnit === 'characters') {
+              price = row.characterUnit ?? undefined
+            }
+            return [
+              <TableRow key={row.key}>
+                <TableCell className='text-xs whitespace-normal'>
+                  {t(row.name)}
+                </TableCell>
+                <TableCell className='text-right text-base font-semibold tabular-nums'>
+                  {amount(price)}
+                </TableCell>
+                <TableCell className='text-muted-foreground text-xs'>
+                  {row.estimate
+                    ? `${t('credits')} / ${unit(row.estimate.nativeUnit)}`
+                    : '—'}
+                </TableCell>
+              </TableRow>,
+              !props.referenceOnly &&
+              row.estimate &&
+              row.estimate.nativeUnit !== 'call' ? (
+                <TableRow key={`${row.key}:estimate`} className='bg-muted/30'>
+                  <TableCell className='text-xs'>
+                    {t('Estimated total')}
+                  </TableCell>
+                  <TableCell className='text-right font-semibold'>
+                    {amount(row.estimate.amount)}
+                  </TableCell>
+                  <TableCell className='text-muted-foreground text-xs'>
+                    {t('credits')}
+                  </TableCell>
+                </TableRow>
+              ) : null,
+            ]
+          })}
+          {!route.rows.length && (
+            <TableRow>
+              <TableCell colSpan={3}>
+                {t(
+                  props.referenceOnly
+                    ? 'Quoted per video before each task'
+                    : 'Price temporarily unavailable'
+                )}
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
     </div>
   )
 }
-function RouteCard(props: {
+
+type FixedField = {
+  name: string
+  label: string
+  options: Array<{ value: Scalar; label: string }>
+}
+/** The fields that tell a route's published samples apart, offered as ordinary choices. */
+function sampleFields(route: PriceRoute): FixedField[] {
+  const names = [
+    ...new Set(
+      route.variants.flatMap((variant) => Object.keys(variant.values || {}))
+    ),
+  ].filter((name) => name !== 'video_resolution')
+  return names.map((name) => {
+    const published = route.specPrices?.fields.find(
+      (field) => field.name === name
+    )
+    const values = new Set(
+      route.variants
+        .map((variant) => variant.values?.[name])
+        .filter((value) => value != null)
+    )
+    return {
+      name,
+      label: published?.label || name,
+      options: [...values].map((value) => ({
+        value,
+        label:
+          published?.options.find((option) => option.value === value)?.label ||
+          String(value),
+      })),
+    }
+  })
+}
+
+/** Pick a specification, read what one result costs. */
+function RouteEstimate(props: {
   route: PriceRoute
-  type: string
-  statisticsAvailable: boolean
-  referenceOnly?: boolean
-  keyModel?: string
+  type: ModelType
   onChange: (variant: number, values: Record<string, Scalar>) => void
 }) {
   const { t } = useTranslation()
   const route = props.route
-  function unit(nativeUnit: string): string {
-    if (nativeUnit === 'call') {
-      return props.type === 'image' ? t('image') : t('request')
-    }
-    if (nativeUnit === 'second') return t('second')
-    if (nativeUnit === 'characters') return t('1M characters')
-    if (nativeUnit === 'tokens') return t('1M tokens')
-    return t(nativeUnit)
-  }
-  const summary = routePriceOrder(route)
-  const startingPrice: StartingPrice | null = Number.isFinite(summary.amount)
-    ? {
-        amount: summary.amount,
-        unit: summary.unit as BillingUnit,
-        routeId: route.id,
-        variantIndex: route.variantIndex,
-        values: {},
-        input: route.rows[0]?.tokenRates.find((rate) => rate.label === 'input')
-          ?.amount,
-        output: route.rows[0]?.tokenRates.find(
-          (rate) => rate.label === 'output'
-        )?.amount,
-      }
-    : null
-  const available = route.available ?? !!route.rows.length
+  const fixed = sampleFields(route)
+  if (!route.fields.length && !fixed.length) return null
+  const current = route.variants.find(
+    (variant) => variant.index === route.variantIndex
+  )
+  const totals = route.rows
+    .map((row) => row.estimate?.amount)
+    .filter((value) => value != null)
+  const low = Math.min(...totals)
+  const high = Math.max(...totals)
   return (
-    <section className='market-route-card min-w-0 overflow-hidden rounded-2xl border'>
-      <RouteOptionCard
-        chat={props.type === 'chat'}
-        route={{
-          ...route,
-          available,
-          reason: route.reason || '',
-          successRate: props.statisticsAvailable ? route.successRate : null,
-          speed: route.speed || null,
-          startingPrice,
-        }}
-      />
-      {props.keyModel && available && (
-        <RouteKeyLink model={props.keyModel} routeId={route.id} />
-      )}
-      <Collapsible>
-        <div className='flex items-center justify-between gap-3 px-4 py-2'>
-          <CollapsibleTrigger className='flex flex-1 items-center gap-2 text-left text-sm'>
-            {t('Specifications and full prices')}
-            <ChevronDown className='size-4' />
-          </CollapsibleTrigger>
-          <CopyButton
-            size='sm'
-            aria-label={t('Copy route prices')}
-            value={[
-              route.provider,
-              route.sku,
-              ...(props.referenceOnly
-                ? [
-                    t(
-                      'Reference prices for a 1-second video; request a live quote for your actual video.'
-                    ),
-                  ]
-                : []),
-              ...route.rows.flatMap((row) =>
-                row.tokenRates.length &&
-                (props.type === 'chat' || row.estimate?.nativeUnit === 'tokens')
-                  ? row.tokenRates.map(
-                      (rate) =>
-                        `${t(row.name)} · ${t(RATE_LABELS[rate.label] || rate.label)}: ${amount(rate.amount)} ${t('credits')} / ${t('1M tokens')}`
-                    )
-                  : [
-                      `${t(row.name)}: ${amount(row.estimate?.nativeUnit === 'call' ? row.estimate.amount : row.estimate?.unitPrice)} ${t('credits')} / ${unit(row.estimate?.nativeUnit || '')}`,
-                    ]
-              ),
-            ].join('\n')}
+    <div className='route-estimate'>
+      <div className='route-estimate-fields'>
+        {fixed.map((field) => (
+          <PriceControl
+            key={field.name}
+            id={`${route.id}-${field.name}`}
+            field={{
+              ...field,
+              type: 'select',
+              value: current?.values?.[field.name] ?? null,
+            }}
+            onChange={(value) => {
+              const wanted = { ...current?.values, [field.name]: value }
+              const next =
+                route.variants.find((variant) =>
+                  fixed.every(
+                    ({ name }) => variant.values?.[name] === wanted[name]
+                  )
+                ) ||
+                route.variants.find(
+                  (variant) => variant.values?.[field.name] === value
+                )
+              if (next) props.onChange(next.index, {})
+            }}
           />
+        ))}
+        {route.fields.map((field) => (
+          <PriceControl
+            key={field.name}
+            field={field}
+            id={`${route.id}-${field.name}`}
+            onChange={(value) =>
+              props.onChange(route.variantIndex, {
+                ...Object.fromEntries(
+                  route.fields.map((item) => [item.name, item.value])
+                ),
+                [field.name]: value,
+              })
+            }
+          />
+        ))}
+      </div>
+      <p className='route-estimate-total' aria-live='polite'>
+        <span>
+          <Calculator aria-hidden className='size-3.5' />
+          {t('Estimated per result')}
+        </span>
+        {totals.length ? (
+          <span>
+            <strong>
+              {formatMarketAmount(low)}
+              {high > low && `–${formatMarketAmount(high)}`}
+            </strong>{' '}
+            {t('credits')}
+          </span>
+        ) : (
+          <span className='spec-price-none'>
+            {t('This combination is not offered')}
+          </span>
+        )}
+      </p>
+    </div>
+  )
+}
+
+/** A route's specification prices as plain text, one line per rate. */
+function priceText(
+  route: PriceRoute,
+  t: (key: string) => string,
+  unit: (unit: string) => string
+): string[] {
+  return (route.specPrices?.rows || []).flatMap((row) =>
+    row.rates.map((rate) => {
+      const name = [
+        ...Object.entries(row.values).map(([field, value]) =>
+          t(choiceLabel({ value, label: '' }, field))
+        ),
+        rate.label && t(RATE_LABELS[rate.label] || rate.label),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      const price = rate.min === rate.max ? rate.min : `${rate.min}–${rate.max}`
+      return `${name || t('All specifications')}: ${price} ${t('credits')} / ${unit(rate.unit)}`
+    })
+  )
+}
+
+function RouteCard(props: {
+  route: PriceRoute
+  type: ModelType
+  statisticsAvailable: boolean
+  referenceOnly?: boolean
+  keyModel?: string
+  // A route whose SKU only repeats the model's name shows its label alone.
+  modelName: string
+  defaultOpen: boolean
+  // With one route the panel above already says it all.
+  showSpecs: boolean
+  onChange: (variant: number, values: Record<string, Scalar>) => void
+}) {
+  const { t } = useTranslation()
+  const route = props.route
+  const unit = useBillingUnit(props.type)
+  const start = routeStartingPrice(route)
+  const available = route.available ?? !!route.rows.length
+  const reasons: Record<string, string> = {
+    disabled: 'Route disabled',
+    paused: 'Temporarily paused',
+    pricing: 'Price temporarily unavailable',
+  }
+  const successRate = props.statisticsAvailable ? route.successRate : null
+  const specPrices = props.type === 'chat' ? undefined : route.specPrices
+  const legacyPrices = route.rows.flatMap((row) =>
+    row.tokenRates.length &&
+    (props.type === 'chat' || row.estimate?.nativeUnit === 'tokens')
+      ? row.tokenRates.map(
+          (rate) =>
+            `${t(row.name)} · ${t(RATE_LABELS[rate.label] || rate.label)}: ${amount(rate.amount)} ${t('credits')} / ${t('1M tokens')}`
+        )
+      : [
+          `${t(row.name)}: ${amount(row.estimate?.nativeUnit === 'call' ? row.estimate.amount : row.estimate?.unitPrice)} ${t('credits')} / ${unit(row.estimate?.nativeUnit || '')}`,
+        ]
+  )
+  return (
+    <section
+      className='market-route-card'
+      data-available={available}
+      aria-label={`${route.provider} ${route.sku}`}
+    >
+      <Collapsible defaultOpen={props.defaultOpen}>
+        <div className='route-head'>
+          <div className='route-head-name'>
+            <div className='flex flex-wrap items-center gap-2'>
+              <strong>{route.provider}</strong>
+              <Badge variant={available ? 'secondary' : 'outline'}>
+                {t(
+                  available
+                    ? 'Available'
+                    : reasons[route.reason || ''] || 'Route unavailable'
+                )}
+              </Badge>
+            </div>
+            {route.sku !== props.modelName && (
+              <p className='text-muted-foreground text-xs break-words'>
+                {route.sku}
+              </p>
+            )}
+            {props.showSpecs && (
+              <RouteSpecLine route={route} type={props.type} />
+            )}
+          </div>
+          <div className='route-head-price'>
+            {start ? (
+              <p>
+                {start.unit === 'tokens' && start.input != null && (
+                  <small>{t('Input')}</small>
+                )}
+                <strong>{formatMarketAmount(start.amount)}</strong>
+                {start.unit === 'tokens' &&
+                  start.input != null &&
+                  start.output != null &&
+                  start.output !== start.input && (
+                    <small>
+                      · {t('Output')} {formatMarketAmount(start.output)}
+                    </small>
+                  )}{' '}
+                <small>
+                  {t('credits')} / {unit(start.unit)}
+                  {start.from && ` ${t('and up')}`}
+                </small>
+              </p>
+            ) : (
+              <p className='text-muted-foreground text-sm'>
+                {t(
+                  props.referenceOnly
+                    ? 'Quoted per video before each task'
+                    : 'Price temporarily unavailable'
+                )}
+              </p>
+            )}
+            <ul>
+              <li>
+                {t('Success rate (1h)')}{' '}
+                <b>
+                  {successRate == null ? '—' : `${successRate.toFixed(1)}%`}
+                </b>{' '}
+                <small>
+                  {t('{{count}} samples', { count: route.samples })}
+                </small>
+              </li>
+              <li
+                title={
+                  route.speed
+                    ? t('{{count}} samples', { count: route.speed.samples })
+                    : undefined
+                }
+              >
+                {t(
+                  props.type === 'chat' || route.speed?.metric === 'first_token'
+                    ? 'Median first token (7d)'
+                    : 'Median completion (7d)'
+                )}{' '}
+                <b>
+                  {route.speed
+                    ? `${(route.speed.p50Ms / 1000).toFixed(1)}s`
+                    : t('No recent samples')}
+                </b>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div className='route-actions'>
+          <CollapsibleTrigger className='route-toggle group/route'>
+            {t('Specifications and full prices')}
+            <ChevronDown
+              aria-hidden
+              className='size-4 transition-transform group-data-[panel-open]/route:rotate-180'
+            />
+          </CollapsibleTrigger>
+          <div className='flex items-center gap-1.5'>
+            <CopyButton
+              size='sm'
+              aria-label={t('Copy route prices')}
+              value={[
+                route.provider,
+                route.sku,
+                ...(props.referenceOnly
+                  ? [
+                      t(
+                        'Reference prices for a 1-second video; request a live quote for your actual video.'
+                      ),
+                    ]
+                  : []),
+                ...(specPrices ? priceText(route, t, unit) : legacyPrices),
+              ].join('\n')}
+            />
+            {props.keyModel && available && (
+              <RouteKeyLink model={props.keyModel} routeId={route.id} />
+            )}
+          </div>
         </div>
         <CollapsibleContent>
-          {props.type !== 'chat' && route.parameters && (
-            <div className='flex min-w-0 items-center gap-2 border-b px-5 py-3'>
-              <code className='min-w-0 flex-1 text-xs break-all'>
-                route_id: {route.id}
-              </code>
-              <CopyButton
-                value={route.id}
-                size='sm'
-                aria-label={t('Copy route ID')}
+          <div className='route-body'>
+            {specPrices ? (
+              <SpecPriceTable prices={specPrices} type={props.type} />
+            ) : (
+              <RateTable
+                route={route}
+                type={props.type}
+                referenceOnly={props.referenceOnly}
               />
-            </div>
-          )}
-          {route.variants.length > 1 && (
-            <div
-              className='flex flex-wrap gap-2 border-b p-4'
-              role='group'
-              aria-label={t('Published specifications')}
-            >
-              {route.variants.map((variant) => (
-                <Button
-                  key={variant.index}
-                  variant={
-                    variant.index === route.variantIndex
-                      ? 'secondary'
-                      : 'outline'
-                  }
+            )}
+            <RouteEstimate
+              route={route}
+              type={props.type}
+              onChange={props.onChange}
+            />
+            {props.type !== 'chat' && route.parameters && (
+              <div className='route-id'>
+                <code>route_id: {route.id}</code>
+                <CopyButton
+                  value={route.id}
                   size='sm'
-                  className='h-auto flex-col items-start gap-1 py-2 text-left text-xs whitespace-normal'
-                  aria-pressed={variant.index === route.variantIndex}
-                  onClick={() =>
-                    props.onChange(variant.index, variant.price?.values || {})
-                  }
-                >
-                  <span>{t(variant.label)}</span>
-                  {variant.price && (
-                    <span className='font-mono text-[var(--market-amber)]'>
-                      {amount(variant.price.amount)} {t('credits')} /{' '}
-                      {unit(variant.price.unit)}
-                    </span>
-                  )}
-                </Button>
-              ))}
-            </div>
-          )}
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className='pl-5'>{t('Specification')}</TableHead>
-                <TableHead className='text-right'>
-                  {t(props.referenceOnly ? 'Reference price' : 'Sale price')}
-                </TableHead>
-                <TableHead>{t('Billing unit')}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {route.rows.flatMap((row) => {
-                const tokenRows =
-                  row.tokenRates.length &&
-                  (props.type === 'chat' ||
-                    row.estimate?.nativeUnit === 'tokens')
-                if (tokenRows) {
-                  return [
-                    ...row.tokenRates.map((rate) => (
-                      <TableRow key={`${row.key}:${rate.label}`}>
-                        <TableCell className='max-w-64 pl-5 text-xs whitespace-normal'>
-                          {t(row.name)} ·{' '}
-                          {t(RATE_LABELS[rate.label] || rate.label)}
-                          {row.contextThreshold
-                            ? ` (≤ ${row.contextThreshold.toLocaleString()})`
-                            : ''}
-                        </TableCell>
-                        <TableCell className='text-right font-semibold text-amber-500 tabular-nums dark:text-amber-300'>
-                          {amount(rate.amount)}
-                        </TableCell>
-                        <TableCell className='text-muted-foreground text-xs'>
-                          {t('credits')} / {t('1M tokens')}
-                        </TableCell>
-                      </TableRow>
-                    )),
-                    ...row.longContextRates.map((rate) => (
-                      <TableRow key={`${row.key}:long:${rate.label}`}>
-                        <TableCell className='pl-5 text-xs whitespace-normal'>
-                          {t(row.name)} ·{' '}
-                          {t(RATE_LABELS[rate.label] || rate.label)} (&gt;{' '}
-                          {row.contextThreshold?.toLocaleString()})
-                        </TableCell>
-                        <TableCell className='text-right font-semibold text-amber-500 tabular-nums dark:text-amber-300'>
-                          {amount(rate.amount)}
-                        </TableCell>
-                        <TableCell className='text-muted-foreground text-xs'>
-                          {t('credits')} / {t('1M tokens')}
-                        </TableCell>
-                      </TableRow>
-                    )),
-                  ]
-                }
-                let price = row.estimate?.unitPrice
-                if (row.estimate?.nativeUnit === 'call') {
-                  price = row.estimate.amount
-                }
-                if (row.estimate?.nativeUnit === 'characters') {
-                  price = row.characterUnit ?? undefined
-                }
-                return [
-                  <TableRow key={row.key}>
-                    <TableCell className='pl-5 text-xs whitespace-normal'>
-                      {t(row.name)}
-                    </TableCell>
-                    <TableCell className='text-right text-base font-semibold text-amber-500 tabular-nums dark:text-amber-300'>
-                      {amount(price)}
-                    </TableCell>
-                    <TableCell className='text-muted-foreground text-xs'>
-                      {row.estimate
-                        ? `${t('credits')} / ${unit(row.estimate.nativeUnit)}`
-                        : '—'}
-                    </TableCell>
-                  </TableRow>,
-                  !props.referenceOnly &&
-                  row.estimate &&
-                  row.estimate.nativeUnit !== 'call' ? (
-                    <TableRow
-                      key={`${row.key}:estimate`}
-                      className='bg-muted/30'
-                    >
-                      <TableCell className='pl-5 text-xs'>
-                        {t('Estimated total')}
-                      </TableCell>
-                      <TableCell className='text-right font-semibold'>
-                        {amount(row.estimate.amount)}
-                      </TableCell>
-                      <TableCell className='text-muted-foreground text-xs'>
-                        {t('credits')}
-                      </TableCell>
-                    </TableRow>
-                  ) : null,
-                ]
-              })}
-              {!route.rows.length && (
-                <TableRow>
-                  <TableCell colSpan={3}>
-                    {t(
-                      props.referenceOnly
-                        ? 'Quoted per video before each task'
-                        : 'Price temporarily unavailable'
-                    )}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-          {(route.variants.length > 1 || route.fields.length > 0) && (
-            <Collapsible className='border-t'>
-              <CollapsibleTrigger className='text-muted-foreground flex w-full items-center justify-between px-5 py-3 text-xs'>
-                {t('Adjust specification')}
-                <ChevronDown className='size-4' />
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className='grid gap-4 px-5 pb-5 sm:grid-cols-2'>
-                  {route.variants.length > 1 && (
-                    <div className='space-y-2 sm:col-span-2'>
-                      <Label>{t('Specification')}</Label>
-                      <Select
-                        value={String(route.variantIndex)}
-                        onValueChange={(value) =>
-                          props.onChange(Number(value), {})
-                        }
-                      >
-                        <SelectTrigger className='w-full'>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {route.variants.map((variant) => (
-                            <SelectItem
-                              key={variant.index}
-                              value={String(variant.index)}
-                            >
-                              {t(variant.label)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                  {route.fields.map((field) => (
-                    <PriceControl
-                      key={field.name}
-                      field={field}
-                      id={`${route.id}-${field.name}`}
-                      onChange={(value) =>
-                        props.onChange(route.variantIndex, {
-                          ...Object.fromEntries(
-                            route.fields.map((item) => [item.name, item.value])
-                          ),
-                          [field.name]: value,
-                        })
-                      }
-                    />
-                  ))}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          )}
+                  aria-label={t('Copy route ID')}
+                />
+              </div>
+            )}
+          </div>
         </CollapsibleContent>
       </Collapsible>
     </section>
@@ -483,35 +631,15 @@ export function ModelPrices(props: { model: string; routeKeys?: boolean }) {
     if (sort === 'success') {
       return (right.successRate ?? -1) - (left.successRate ?? -1)
     }
-    const a = routePriceOrder(left),
-      b = routePriceOrder(right)
+    const a = routeStartingPrice(left),
+      b = routeStartingPrice(right)
+    if (!a || !b) return Number(!a) - Number(!b)
     return a.unit.localeCompare(b.unit) || a.amount - b.amount
   })
 
   return (
-    <div className='space-y-6'>
-      <div className='flex flex-wrap items-center justify-between gap-4'>
-        <p className='text-muted-foreground max-w-2xl text-sm'>
-          {t(
-            data.audience === 'account'
-              ? 'Your account prices. Final server-authorized settlement is authoritative.'
-              : 'Current site public prices. Sign in to see the prices applicable to your account.'
-          )}
-        </p>
-        <div className='text-right'>
-          <p className='text-muted-foreground text-xs'>
-            {t('Model success rate (1h)')}
-          </p>
-          <strong className='text-xl tabular-nums'>
-            {data.statisticsAvailable && data.successRate != null
-              ? `${amount(data.successRate)}%`
-              : '—'}
-          </strong>
-          <span className='text-muted-foreground ml-2 text-xs'>
-            {t('{{count}} samples', { count: data.samples })}
-          </span>
-        </div>
-      </div>
+    <div className='space-y-5'>
+      <SpecPanel model={data.model} routes={data.routes} />
       {!data.liveQuote && !data.statisticsAvailable && (
         <p role='status' className='text-muted-foreground text-sm'>
           {t(
@@ -519,17 +647,13 @@ export function ModelPrices(props: { model: string; routeKeys?: boolean }) {
           )}
         </p>
       )}
-      <div className='bg-muted/20 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3'>
-        <div className='flex flex-wrap items-center gap-2 text-xs'>
-          <strong>
+      <div className='route-toolbar'>
+        <div className='flex flex-wrap items-center gap-2'>
+          <h3>{t('Routes and prices')}</h3>
+          <Badge variant='secondary'>
             {t('{{count}} routes', {
               count: data.routes.length + data.unavailable.length,
             })}
-          </strong>
-          <Badge variant='secondary'>
-            {data.liveQuote
-              ? t('Quoted per video before each task')
-              : t('{{count}} priced routes', { count: data.routes.length })}
           </Badge>
           {data.unavailable.length > 0 && (
             <Badge variant='outline'>
@@ -538,34 +662,45 @@ export function ModelPrices(props: { model: string; routeKeys?: boolean }) {
               })}
             </Badge>
           )}
+          <span className='text-muted-foreground text-xs'>
+            {t('Model success rate (1h)')}{' '}
+            <b className='text-foreground tabular-nums'>
+              {data.statisticsAvailable && data.successRate != null
+                ? `${amount(Math.round(data.successRate * 10) / 10)}%`
+                : '—'}
+            </b>{' '}
+            {t('{{count}} samples', { count: data.samples })}
+          </span>
         </div>
-        <Select
-          value={sort}
-          onValueChange={(value) => {
-            if (value) setSort(value)
-          }}
-        >
-          <SelectTrigger
-            className='h-8 max-w-full text-xs'
-            aria-label={t('Sort routes')}
+        {orderedRoutes.length > 1 && (
+          <Select
+            value={sort}
+            onValueChange={(value) => {
+              if (value) setSort(value)
+            }}
           >
-            <SelectValue>
-              {t(
-                sort === 'success'
-                  ? 'Success rate: high to low'
-                  : 'Price: low to high (same unit)'
-              )}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value='price'>
-              {t('Price: low to high (same unit)')}
-            </SelectItem>
-            <SelectItem value='success'>
-              {t('Success rate: high to low')}
-            </SelectItem>
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              className='h-8 max-w-full text-xs'
+              aria-label={t('Sort routes')}
+            >
+              <SelectValue>
+                {t(
+                  sort === 'success'
+                    ? 'Success rate: high to low'
+                    : 'Price: low to high (same unit)'
+                )}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value='price'>
+                {t('Price: low to high (same unit)')}
+              </SelectItem>
+              <SelectItem value='success'>
+                {t('Success rate: high to low')}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        )}
       </div>
       {data.liveQuote && (
         <p className='text-muted-foreground text-sm'>
@@ -574,8 +709,8 @@ export function ModelPrices(props: { model: string; routeKeys?: boolean }) {
           )}
         </p>
       )}
-      <div className='grid grid-cols-1 items-start gap-4 lg:grid-cols-2'>
-        {orderedRoutes.map((route) => (
+      <div className='space-y-3'>
+        {orderedRoutes.map((route, index) => (
           <RouteCard
             key={route.id}
             route={route}
@@ -583,6 +718,9 @@ export function ModelPrices(props: { model: string; routeKeys?: boolean }) {
             statisticsAvailable={data.statisticsAvailable}
             referenceOnly={data.liveQuote}
             keyModel={props.routeKeys ? props.model : undefined}
+            modelName={data.model.name}
+            defaultOpen={index === 0}
+            showSpecs={orderedRoutes.length > 1}
             onChange={(variantIndex, values) =>
               setSelections((previous) => ({
                 ...previous,
@@ -615,6 +753,13 @@ export function ModelPrices(props: { model: string; routeKeys?: boolean }) {
       )}
       <footer className='bg-background/95 flex flex-wrap items-center justify-between gap-3 border-t py-4 text-xs backdrop-blur'>
         <div className='text-muted-foreground flex flex-wrap gap-x-6 gap-y-2'>
+          <span className='basis-full'>
+            {t(
+              data.audience === 'account'
+                ? 'Your account prices. Final server-authorized settlement is authoritative.'
+                : 'Current site public prices. Sign in to see the prices applicable to your account.'
+            )}
+          </span>
           <span>
             {t(
               data.liveQuote ? 'Reference prices checked' : 'Daily price book'

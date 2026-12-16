@@ -157,7 +157,46 @@ export function sortMarketModels(
     return a.name.localeCompare(b.name)
   })
 }
-export function routePriceOrder(route: PriceRoute): {
+/** The lowest price a route sells at, whichever specification is being looked at; `from` when others cost more. */
+export function routeStartingPrice(route: PriceRoute): {
+  unit: string
+  amount: number
+  input?: number | null
+  output?: number | null
+  from: boolean
+} | null {
+  const published = route.variants
+    .map((variant) => variant.price)
+    .filter((price) => price != null)
+    .sort((a, b) => a.unit.localeCompare(b.unit) || a.amount - b.amount)[0]
+  if (published) {
+    const others = (route.specPrices?.rows || []).flatMap((row) => row.rates)
+    return {
+      ...published,
+      from: others.some(
+        (rate) =>
+          rate.unit === published.unit &&
+          (rate.label === '' ||
+            rate.label === (published.input != null ? 'input' : 'output')) &&
+          rate.max > published.amount
+      ),
+    }
+  }
+  const shown = routePriceOrder(route)
+  return Number.isFinite(shown.amount)
+    ? {
+        ...shown,
+        input: route.rows[0]?.tokenRates.find((rate) => rate.label === 'input')
+          ?.amount,
+        output: route.rows[0]?.tokenRates.find(
+          (rate) => rate.label === 'output'
+        )?.amount,
+        from: false,
+      }
+    : null
+}
+
+function routePriceOrder(route: PriceRoute): {
   unit: string
   amount: number
 } {
