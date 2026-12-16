@@ -259,7 +259,7 @@ func TokenOperationAudit() gin.HandlerFunc {
 		}
 		if strings.HasPrefix(c.FullPath(), "/v1/") {
 			entry.AuthMethod, entry.TokenRef = "management_key", c.GetString("management_key_ref")
-			if _, ok := c.Get("ai_key_grant"); ok {
+			if c.GetBool("ai_management_key") {
 				entry.AuthMethod = "ai_management_key"
 			}
 			if c.FullPath() == "/v1/key" {

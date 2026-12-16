@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { KeySquare, Plus } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { KeySquare, Plus, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,10 @@ export function ApiKeysPrimaryButtons() {
   const { setOpen } = useApiKeys()
   return (
     <div className='flex flex-wrap justify-end gap-2'>
+      <Button size='sm' variant='outline' render={<Link to='/ai-keys' />}>
+        <Sparkles className='text-primary h-4 w-4' />
+        {t('Let AI manage keys')}
+      </Button>
       <Button
         size='sm'
         variant='outline'

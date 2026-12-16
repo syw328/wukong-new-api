@@ -12,7 +12,6 @@ import (
 )
 
 type Token struct {
-	AIManaged          bool           `json:"-" gorm:"default:false"`
 	Id                 int            `json:"id"`
 	UserId             int            `json:"user_id" gorm:"index"`
 	Key                string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`

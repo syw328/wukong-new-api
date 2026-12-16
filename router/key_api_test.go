@@ -116,7 +116,7 @@ func TestManagementKeyIsIssuedInTheConsoleAndStoredOnlyAsAHash(t *testing.T) {
 
 func TestManagementKeyReachesOnlyTheKeyEndpoints(t *testing.T) {
 	fixture := newKeyAPITest(t)
-	full, _, err := model.RotateManagementKey(9101)
+	full, _, err := model.AccountManagementKeys.Rotate(9101)
 	require.NoError(t, err)
 	for _, item := range []struct{ method, target, body string }{
 		{http.MethodPost, "/v1/chat/completions", `{"model":"chat-test","messages":[{"role":"user","content":"hi"}]}`},
@@ -148,7 +148,7 @@ func TestManagementKeyReachesOnlyTheKeyEndpoints(t *testing.T) {
 
 func TestManagementKeyAdministersOnlyItsOwnAccount(t *testing.T) {
 	fixture := newKeyAPITest(t)
-	full, row, err := model.RotateManagementKey(9101)
+	full, row, err := model.AccountManagementKeys.Rotate(9101)
 	require.NoError(t, err)
 	foreign := fixture.tokens["nativeunbound"]
 
@@ -217,7 +217,7 @@ func TestManagementKeyAdministersOnlyItsOwnAccount(t *testing.T) {
 
 func TestManagedKeyRoutesComeFromTheAccountAndThePlatform(t *testing.T) {
 	fixture := newKeyAPITest(t)
-	full, _, err := model.RotateManagementKey(9101)
+	full, _, err := model.AccountManagementKeys.Rotate(9101)
 	require.NoError(t, err)
 	listed := fixture.call(http.MethodGet, "/v1/keys/available-routes", full, "")
 	require.Equal(t, http.StatusOK, listed.Code, listed.Body.String())
@@ -295,155 +295,54 @@ func TestPortalKeyReadsItselfAndEditsOnlyWhenAllowed(t *testing.T) {
 	assert.Empty(t, fixture.recorded(), "an automatic policy needs no platform route check")
 }
 
-func TestAIManagementAuthorization(t *testing.T) {
+func TestAIManagementKeyManagesEveryKeyUntilRevoked(t *testing.T) {
 	f := newKeyAPITest(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.AIKeyGrant{}))
-	const grantBody = `{"limit":10,"models":["gpt-image-2"],"expires_in_hours":24}`
-	console := func(body string) map[string]any {
-		rec := httptest.NewRecorder()
-		c, _ := gin.CreateTestContext(rec)
-		c.Request = httptest.NewRequest("POST", "/api/token/ai-management-key", strings.NewReader(body))
-		c.Set("id", 9101)
-		c.Set("session_id", "console-session")
-		c.Set("auth_version", int64(1))
-		c.Set("session_version", int64(1))
-		controller.RotateAIManagementKey(c)
-		return decodeKeyAPI(t, rec)
-	}
-	for _, body := range []string{
-		`{}`, strings.Replace(grantBody, "10", "0.001", 1),
-		strings.Replace(grantBody, "10", "-1", 1),
-		strings.Replace(grantBody, "24", "999", 1),
-		strings.Replace(grantBody, "gpt-image-2", "*", 1),
-		strings.Replace(grantBody, "gpt-image-2", "unknown", 1),
-		strings.Replace(grantBody, `["gpt-image-2"]`, "[]", 1),
-	} {
-		assert.NotEqual(t, true, console(body)["success"])
-	}
-	consoleManagementKey(t, controller.RotateAIManagementKey, "POST", 9101, true)
-	result := console(grantBody)
-	require.Equal(t, true, result["success"], result["message"])
-	secret := result["data"].(map[string]any)["key"].(string)
+	require.NoError(t, model.DB.AutoMigrate(&model.AIManagementKey{}))
+	consoleManagementKey(t, controller.RotateAIManagementKey, http.MethodPost, 9101, true)
+	issued := consoleManagementKey(t, controller.RotateAIManagementKey, http.MethodPost, 9101, false)
+	require.Equal(t, true, issued["success"], issued)
+	secret := issued["data"].(map[string]any)["key"].(string)
 	require.True(t, strings.HasPrefix(secret, "sk-ai-"))
-	grant, err := model.GetAIKeyGrant(9101)
-	require.NoError(t, err)
-	assert.Equal(t, model.AccessTokenFingerprint(secret), grant.KeyHash)
-	api := func(method, path, body string) *httptest.ResponseRecorder {
-		return f.call(method, "/v1/keys"+path, secret, body)
-	}
-	guide := api("GET", "/ai-guide", "")
-	require.Equal(t, 200, guide.Code)
-	assert.NotContains(t, guide.Body.String(), secret)
-	assert.Equal(t, 10.0, decodeKeyAPI(t, guide)["remaining"])
-	assert.Equal(t, []any{"gpt-image-2"}, decodeKeyAPI(t, api("GET", "/available-routes", ""))["models"])
-	assert.Equal(t, 403, api("GET", "/available-routes?model=speech-2.8", "").Code)
-	for _, path := range []string{"/v1/models", "/v1/balance", "/v1/key"} {
-		assert.NotEqual(t, 200, f.call("GET", path, secret, "").Code)
-	}
-	assert.Empty(t, decodeKeyAPI(t, api("GET", "", ""))["data"])
-	for _, name := range []string{"nativeowner", "nativeunbound"} {
-		for _, verb := range []string{"GET", "POST", "DELETE"} {
-			assert.Equal(t, 404, api(verb, fmt.Sprintf("/%d", f.tokens[name].Id), `{"name":"not mine"}`).Code)
-		}
-	}
-	const create = `{"name":"sample","quota":{"unlimited":false,"limit":6}}`
-	for _, body := range []string{
-		`{"name":"free"}`,
-		`{"name":"free","quota":{"unlimited":true}}`, strings.Replace(create, "6", "11", 1),
-		strings.Replace(create, "6", "0", 1),
-		strings.Replace(create, `"sample"`,
-			`"sample","model_limits":["speech-2.8"]`, 1),
-	} {
-		r := api("POST", "", body)
-		assert.Equal(t, 403, r.Code, r.Body.String())
-	}
-	created := api("POST", "", create)
-	require.Equal(t, 201, created.Code)
-	data := decodeKeyAPI(t, created)
-	path := fmt.Sprintf("/%.0f", data["id"])
-	child := data["key"].(string)
-	assert.Equal(t, []any{"gpt-image-2"}, data["model_limits"])
-	assert.Equal(t, 403, f.call("GET", "/v1/keys", child, "").Code)
-	assert.Equal(t, 403, f.call("POST", "/v1/key", child, `{"name":"new"}`).Code)
-	for _, route := range []string{"/v1/balance", "/v1/usage", "/v1/recharge/options", "/v1/voices"} {
-		assert.Equal(t, 403, f.call("GET", route, child, "").Code)
-	}
-	assert.Equal(t, 403, f.call("POST", "/v1/chat/completions", child, `{"model":"speech-2.8","messages":[{"role":"user","content":"test"}]}`).Code)
-	assert.Empty(t, f.recorded())
-	assert.Equal(t, 1.0, decodeKeyAPI(t, api("GET", "", ""))["total"])
-	assert.NotContains(t, api("GET", path, "").Body.String(), child)
-	for _, body := range []string{
-		`{"quota":{"unlimited":true}}`,
-		`{"quota":{"unlimited":false,"limit":11}}`,
-		`{"model_limits":null}`,
-		`{"model_limits":["speech-2.8"]}`,
-		`{"routing_policy":null}`,
-		`{"allow_api_edit":true}`,
-	} {
-		assert.Equal(t, "owner_approval_required", errorCode(t, api("POST", path, body)))
-	}
-	require.Equal(t, 200, api("POST", path, `{"name":"edit","quota":{"unlimited":false,"limit":8},"status":"disabled"}`).Code)
-	require.Equal(t, 200, api("POST", path, `{"quota":{"unlimited":false,"limit":3},"status":"enabled"}`).Code)
-	assert.Equal(t, 2.0, decodeKeyAPI(t, api("GET", "/ai-guide", ""))["remaining"])
-	assert.NotEqual(t, true, console(strings.Replace(grantBody, "10", "7", 1))["success"])
-	old := secret
-	secret = console(strings.Replace(grantBody, "gpt-image-2", "speech-2.8", 1))["data"].(map[string]any)["key"].(string)
-	hidden := decodeKeyAPI(t, api("GET", "", ""))
-	assert.Empty(t, hidden["data"])
-	assert.Equal(t, 0.0, hidden["total"])
-	assert.Equal(t, false, hidden["has_more"])
-	assert.Equal(t, 404, api("GET", path, "").Code)
-	assert.Equal(t, 404, api("DELETE", path, "").Code)
-	secret = console(grantBody)["data"].(map[string]any)["key"].(string)
-	assert.Equal(t, 401, f.call("GET", "/v1/keys", old, "").Code)
-	assert.ErrorIs(t, grant.WriteToken(nil, &model.Token{}), model.ErrManagementKeyInvalid)
-	require.Equal(t, 200, api("DELETE", path, "").Code)
-	assert.Equal(t, 404, api("GET", path, "").Code)
-	assert.Equal(t, 403, api("POST", "", create).Code)
-	var n int64
-	require.NoError(t, model.DB.Model(&model.AuditLog{}).Where("auth_method = ? AND success = ?", "ai_management_key", true).Count(&n).Error)
-	assert.Equal(t, int64(4), n)
-	consoleManagementKey(t, controller.RevokeAIManagementKey, "DELETE", 9101, true)
-	status := consoleManagementKey(t, controller.RevokeAIManagementKey, "DELETE", 9101, false)
-	assert.Equal(t, 8.0, status["data"].(map[string]any)["allocated"])
-	assert.Equal(t, 401, api("GET", "", "").Code)
-	secret = console(grantBody)["data"].(map[string]any)["key"].(string)
-	assert.Equal(t, 2.0, decodeKeyAPI(t, api("GET", "/ai-guide", ""))["remaining"])
-	require.NoError(t, model.DB.Model(&model.AIKeyGrant{}).Where("user_id = ?", 9101).Update("expires_at", 1).Error)
-	assert.Equal(t, 401, api("GET", "", "").Code)
-}
+	status := consoleManagementKey(t, controller.GetAIManagementKey, http.MethodGet, 9101, false)["data"].(map[string]any)
+	assert.Equal(t, true, status["enabled"])
+	assert.Equal(t, "sk-ai-****"+secret[len(secret)-4:], status["masked_key"])
+	assert.NotContains(t, fmt.Sprint(status), secret)
 
-func TestAISetupFromGuide(t *testing.T) {
-	f := newKeyAPITest(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.AIKeyGrant{}))
-	budget := int(common.QuotaPerUnit / 2)
-	secret, _, err := model.RotateAIKeyGrant(9101, budget, "speech-2.8", 1)
+	owner, _, err := model.AccountManagementKeys.Rotate(9101)
 	require.NoError(t, err)
-	getGuide := func() map[string]any {
-		response := f.call("GET", "/v1/keys/ai-guide", secret, "")
-		require.Equal(t, 200, response.Code)
-		return decodeKeyAPI(t, response)
+	guide := f.call(http.MethodGet, "/v1/keys/ai-guide", secret, "")
+	require.Equal(t, http.StatusOK, guide.Code)
+	assert.Contains(t, guide.Header().Get("Content-Type"), "text/markdown")
+	assert.Contains(t, guide.Body.String(), "available-routes?model=")
+	assert.NotContains(t, guide.Body.String(), secret)
+	for _, route := range []string{"/v1/models", "/v1/balance", "/v1/key"} {
+		assert.Equal(t, http.StatusUnauthorized, f.call(http.MethodGet, route, secret, "").Code, route)
 	}
-	guide := getGuide()
-	setup := guide["auto_setup"].(map[string]any)
-	require.Equal(t, "/v1", setup["base_path"])
-	request, err := common.Marshal(guide["create_example"])
-	require.NoError(t, err)
-	call := func(step, bearer, body string) map[string]any {
-		method, target, ok := strings.Cut(setup[step].(string), " ")
-		require.True(t, ok)
-		result := f.call(method, target, bearer, body)
-		require.Equal(t, map[string]int{"create": 201, "verify": 200}[step], result.Code)
-		return decodeKeyAPI(t, result)
-	}
-	created := call("create", secret, string(request))
-	child := created["key"].(string)
-	require.True(t, strings.HasPrefix(child, "sk-") && !strings.HasPrefix(child, model.AIManagementPrefix))
-	verified := call("verify", child, "")
-	assert.Equal(t, created["id"], verified["id"])
-	assert.Equal(t, "enabled", verified["status"])
-	assert.Equal(t, []any{"speech-2.8"}, verified["model_limits"])
-	assert.Equal(t, 0.5, verified["quota"].(map[string]any)["remaining"])
-	assert.Nil(t, getGuide()["create_example"])
-	assert.Empty(t, f.recorded())
+
+	// The same reach as the owner's key: every key of the account, none of another's.
+	listed := decodeKeyAPI(t, f.call(http.MethodGet, "/v1/keys?p=1&page_size=50", secret, ""))
+	assert.Equal(t, decodeKeyAPI(t, f.call(http.MethodGet, "/v1/keys?p=1&page_size=50", owner, ""))["total"], listed["total"])
+	mine := fmt.Sprintf("/v1/keys/%d", f.tokens["nativeowner"].Id)
+	updated := f.call(http.MethodPost, mine, secret, `{"routing_policy":{"version":2,"mode":"automatic","default_strategy":"cheapest","allowed_strategies":["cheapest"],"allow_fixed_routes":false,"model_rules":[]},"quota":{"unlimited":true}}`)
+	require.Equal(t, http.StatusOK, updated.Code, updated.Body.String())
+	assert.Equal(t, "cheapest", decodeKeyAPI(t, updated)["routing_strategy"])
+	assert.Equal(t, http.StatusNotFound, f.call(http.MethodGet, fmt.Sprintf("/v1/keys/%d", f.tokens["nativeunbound"].Id), secret, "").Code)
+	created := f.call(http.MethodPost, "/v1/keys", secret, `{"name":"cursor-laptop"}`)
+	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
+	child := decodeKeyAPI(t, created)["key"].(string)
+	assert.Equal(t, http.StatusOK, f.call(http.MethodGet, "/v1/key", child, "").Code, "a key the AI made is an ordinary key")
+
+	var audit model.AuditLog
+	require.NoError(t, model.DB.Where("route = ? AND success = ?", "/v1/keys/:id", true).Order("id desc").First(&audit).Error)
+	assert.Equal(t, "ai_management_key", audit.AuthMethod)
+
+	// Resetting or revoking the AI copy never touches the owner's key.
+	again := consoleManagementKey(t, controller.RotateAIManagementKey, http.MethodPost, 9101, false)["data"].(map[string]any)["key"].(string)
+	assert.Equal(t, http.StatusUnauthorized, f.call(http.MethodGet, "/v1/keys", secret, "").Code)
+	consoleManagementKey(t, controller.RevokeAIManagementKey, http.MethodDelete, 9101, true)
+	assert.Equal(t, http.StatusOK, f.call(http.MethodGet, "/v1/keys", again, "").Code)
+	revoked := consoleManagementKey(t, controller.RevokeAIManagementKey, http.MethodDelete, 9101, false)
+	assert.Equal(t, false, revoked["data"].(map[string]any)["enabled"])
+	assert.Equal(t, http.StatusUnauthorized, f.call(http.MethodGet, "/v1/keys", again, "").Code)
+	assert.Equal(t, http.StatusOK, f.call(http.MethodGet, "/v1/keys", owner, "").Code)
 }

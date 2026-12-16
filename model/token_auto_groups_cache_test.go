@@ -12,7 +12,6 @@ func TestTokenAutoGroupsRoundTripThroughRedisHashCache(t *testing.T) {
 	useUserCacheMiniRedis(t)
 	token := Token{
 		Id:         42,
-		AIManaged:  true,
 		UserId:     7,
 		Key:        "token-auto-groups-cache-key",
 		Name:       "auto-cache",
@@ -23,7 +22,6 @@ func TestTokenAutoGroupsRoundTripThroughRedisHashCache(t *testing.T) {
 	require.NoError(t, cacheSetTokenForTest(token))
 	cached, err := cacheGetTokenByKey(token.Key)
 	require.NoError(t, err)
-	assert.True(t, cached.AIManaged)
 	assert.Equal(t, token.AutoGroups, cached.AutoGroups)
 	groups, err := cached.GetAutoGroups()
 	require.NoError(t, err)

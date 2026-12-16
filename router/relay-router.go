@@ -37,7 +37,7 @@ func SetRelayRouter(router *gin.Engine) {
 	// A portal key reads its own settings; POST needs the key's allow_api_edit.
 	router.GET("/v1/key", middleware.RouteTag("relay"), middleware.TokenAuth(), controller.GetOwnKey)
 	router.POST("/v1/key", middleware.RouteTag("relay"), middleware.TokenAuth(), middleware.TokenOperationAudit(), controller.UpdateOwnKey)
-	// The owner's management key or a scoped AI grant, never a model credential.
+	// The owner's management key or its AI copy, never a model credential.
 	keysRouter := router.Group("/v1/keys", middleware.RouteTag("relay"), middleware.ManagementKeyAuth(), middleware.TokenOperationAudit())
 	keysRouter.GET("", controller.ListManagedKeys)
 	keysRouter.POST("", controller.CreateManagedKey)

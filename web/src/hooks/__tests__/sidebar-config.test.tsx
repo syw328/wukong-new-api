@@ -78,7 +78,7 @@ describe('AI key management sidebar', () => {
     const items = sidebarFor().result.current.flatMap((group) => group.items)
     const index = items.findIndex((item) => item.title === 'API Keys')
     expect(index).toBeGreaterThanOrEqual(0)
-    expect(items[index + 1].title).toBe('AI key management')
+    expect(items[index + 1].title).toBe('Let AI manage keys')
     expect(checkIsActive('/ai-keys', items[index])).toBe(false)
     expect(checkIsActive('/ai-keys', items[index + 1])).toBe(true)
   })
@@ -91,7 +91,7 @@ describe('AI key management sidebar', () => {
       group.items.map((item) => item.title)
     )
     expect(titles).not.toContain('API Keys')
-    expect(titles).not.toContain('AI key management')
+    expect(titles).not.toContain('Let AI manage keys')
   })
 })
 

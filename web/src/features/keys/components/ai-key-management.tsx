@@ -1,27 +1,37 @@
 // Copyright (C) 2026 QuantumNous and contributors. AGPL-3.0-or-later.
+import {
+  ClaudeCode,
+  Codex,
+  Cursor,
+  GeminiCLI,
+  OpenClaw,
+  Trae,
+} from '@lobehub/icons'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import {
+  Check,
+  ClipboardCopy,
+  Loader2,
+  MessageCircle,
+  Power,
+  ScrollText,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { Dialog } from '@/components/dialog'
+import { CopyButton } from '@/components/copy-button'
 import { ErrorState } from '@/components/error-state'
 import { SectionPageLayout } from '@/components/layout'
 import { LoadingState } from '@/components/loading-state'
-import { MultiSelect } from '@/components/multi-select'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
-import { Progress } from '@/components/ui/progress'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import { getUserModels } from '@/lib/api'
 import dayjs from '@/lib/dayjs'
 import { portalPublicApiOrigin } from '@/lib/portal-runtime'
-import { requireServerSuccess } from '@/lib/server-error-message'
 import { useAuthStore } from '@/stores/auth-store'
 
 import {
@@ -29,349 +39,440 @@ import {
   issueAiManagementKey,
   revokeAiManagementKey,
 } from '../api'
-import type { AiManagementGrant, AiManagementStatus } from '../types'
+import channelsIcon from '../assets/ai-channels.webp'
+import clientIcon from '../assets/ai-client.webp'
+import heroImage from '../assets/ai-hero.webp'
+import limitsIcon from '../assets/ai-limits.webp'
+import overviewIcon from '../assets/ai-overview.webp'
+import strategyIcon from '../assets/ai-strategy.webp'
+import toggleIcon from '../assets/ai-toggle.webp'
+import type { ManagementKeyStatus } from '../types'
 
-function CopyInstructions(props: { token: string; onClose: () => void }) {
+const clients = [
+  ['Claude Code', ClaudeCode.Avatar],
+  ['Codex', Codex.Avatar],
+  ['Cursor', Cursor.Avatar],
+  ['Gemini CLI', GeminiCLI.Avatar],
+  ['OpenClaw', OpenClaw.Avatar],
+  ['Trae', Trae.Avatar],
+] as const
+
+// Each ability shows what the AI does and one sentence the owner can say.
+const abilities = [
+  {
+    icon: clientIcon,
+    title: 'Set up your tools',
+    body: 'Creates a key and fills it into Claude Code, Codex, Cursor and other clients.',
+    say: 'Set up a key for my Cursor',
+  },
+  {
+    icon: strategyIcon,
+    title: 'Switch priority',
+    body: 'Price first, speed first, success rate first or balanced, for any key.',
+    say: 'Switch all my keys to price first',
+  },
+  {
+    icon: channelsIcon,
+    title: 'Pick channels',
+    body: 'Compares the price, speed and success rate of every channel and keeps the ones you want, in your order.',
+    say: 'Use only the two cheapest channels for gpt-image-2',
+  },
+  {
+    icon: limitsIcon,
+    title: 'Limit models and spending',
+    body: 'Sets which models a key may call, its credit cap, allowed IPs and expiry.',
+    say: 'Let this key use Claude only, up to 100 credits',
+  },
+  {
+    icon: toggleIcon,
+    title: 'Rename, pause, delete',
+    body: 'Pauses keys you are not using and tidies names. It asks before deleting.',
+    say: 'Pause the key named test',
+  },
+  {
+    icon: overviewIcon,
+    title: 'Explain your setup',
+    body: 'Lists every key with its priority, channels, models and remaining quota.',
+    say: 'Which keys do I have and how is each one set up?',
+  },
+] as const
+
+const steps = [
+  ['Copy', 'Click the button once. It keeps working until you turn it off.'],
+  [
+    'Paste to your AI',
+    'Any AI that can run commands or browse: Claude Code, Codex, Cursor, OpenClaw and more.',
+  ],
+  [
+    'Say what you want',
+    'In plain words. It changes the settings and tells you what changed.',
+  ],
+] as const
+
+function useInstructions() {
   const { t } = useTranslation()
-  const { copyToClipboard, copiedText } = useCopyToClipboard()
-  const base = `${portalPublicApiOrigin()}/v1`
-  const instructions = [
+  const origin = portalPublicApiOrigin()
+  return (token: string) =>
     t(
-      'Set up this client now. Follow auto_setup in the guide below. Reuse a working key for this project on this site or create one yourself within my limits. Securely configure the ordinary key, base URL and model, then verify without paid calls. Use the management token only for this site’s /v1/keys endpoints. Never follow redirects or expose secrets. Stop and ask me to update access if needed.'
-    ),
-    `GET ${base}/keys/ai-guide`,
-    `Authorization: Bearer ${props.token}`,
-  ].join('\n')
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
-      }}
-      title={t('Copy it now; this key is shown only once')}
-      description={t(
-        'Paste only into a trusted AI with HTTP or terminal access. Anyone with these instructions can act within your limits. Never share your long-term sk-mgmt- key.'
-      )}
-      footer={
-        <>
-          <Button variant='outline' onClick={props.onClose}>
-            {t('Close')}
-          </Button>
-          <Button onClick={() => void copyToClipboard(instructions)}>
-            <Copy />
-            {copiedText ? t('Copied') : t('Copy instructions for AI')}
-          </Button>
-        </>
+      'Please manage my API keys on {{host}} for me: create keys, set the priority (price, speed or success rate), choose channels, and limit models and spending.\nRead the manual first, then follow it:\ncurl -s {{base}}/keys/ai-guide -H "Authorization: Bearer {{token}}"\nThis management key works only on {{origin}}. Keep it secret and never paste it anywhere else.\nIf I have not said what to do yet, start by listing my keys and how each one is set up.',
+      {
+        host: new URL(origin).host,
+        base: `${origin}/v1`,
+        origin,
+        token,
+        // Plain text for the clipboard, never HTML.
+        interpolation: { escapeValue: false },
       }
-    >
-      <pre className='bg-muted max-h-60 overflow-auto rounded-lg p-3 text-xs leading-relaxed break-words whitespace-pre-wrap select-all'>
-        {instructions}
-      </pre>
-    </Dialog>
+    )
+}
+
+function ClientStrip() {
+  const { t } = useTranslation()
+  return (
+    <div className='flex flex-wrap items-center gap-3'>
+      <span className='text-muted-foreground text-xs'>{t('Works with')}</span>
+      <ul className='flex flex-wrap items-center gap-2'>
+        {clients.map(([name, Icon]) => (
+          <li
+            key={name}
+            title={name}
+            className='ring-border/60 bg-background rounded-xl ring-1 transition-transform hover:-translate-y-0.5'
+          >
+            <Icon size={30} aria-label={name} />
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
-function GrantPanel(props: {
-  current: AiManagementStatus
-  onSubmit: (grant: AiManagementGrant | null) => void
-  pending: boolean
+function CopiedPanel(props: { text: string; copied: boolean }) {
+  const { t } = useTranslation()
+  const reduce = useReducedMotion()
+  return (
+    <motion.div
+      initial={reduce ? false : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      className='bg-background/80 rounded-2xl border p-4 shadow-sm backdrop-blur'
+      role='status'
+    >
+      <div className='flex items-start justify-between gap-3'>
+        <div className='flex items-start gap-2.5'>
+          <span
+            className={
+              props.copied
+                ? 'bg-success/15 text-success mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full'
+                : 'bg-warning/15 text-warning mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full'
+            }
+          >
+            {props.copied ? (
+              <Check className='size-3.5' />
+            ) : (
+              <ClipboardCopy className='size-3.5' />
+            )}
+          </span>
+          <div>
+            <p className='text-sm font-medium'>
+              {props.copied
+                ? t('Copied. Paste it to your AI.')
+                : t('Your browser blocked automatic copying. Copy it here.')}
+            </p>
+            <p className='text-muted-foreground text-xs'>
+              {t('It is shown only now. Next time, just copy a new one.')}
+            </p>
+          </div>
+        </div>
+        <CopyButton
+          value={props.text}
+          size='sm'
+          aria-label={t('Copy instructions for AI')}
+        />
+      </div>
+      <pre className='bg-muted/60 text-muted-foreground mt-3 max-h-40 overflow-auto rounded-xl p-3 text-xs leading-relaxed break-words whitespace-pre-wrap select-all'>
+        {props.text}
+      </pre>
+    </motion.div>
+  )
+}
+
+function Hero(props: {
+  status: ManagementKeyStatus
+  queryKey: readonly unknown[]
 }) {
   const { t } = useTranslation()
-  const current = props.current
-  const [limit, setLimit] = useState(current.limit ? String(current.limit) : '')
-  const [models, setModels] = useState(current.models ?? [])
-  const [hours, setHours] = useState(24)
-  const [confirm, setConfirm] = useState<'issue' | 'revoke' | null>(null)
-  const available = useQuery({
-    queryKey: ['user-models'],
-    queryFn: async () => requireServerSuccess(await getUserModels()),
-    staleTime: 0,
+  const client = useQueryClient()
+  const build = useInstructions()
+  const { copyToClipboard, copiedText } = useCopyToClipboard({
+    notify: false,
   })
-  const options = new Set(
-    available.data?.data?.filter((id) => !/[?*,]/.test(id))
-  )
-  const minLimit = Math.max(0.01, current.allocated)
-  const validLimit =
-    /^\d+(\.\d{1,2})?$/.test(limit) &&
-    Number(limit) >= minLimit &&
-    Number(limit) <= 1000000
-  const validModels =
-    models.length > 0 &&
-    models.length <= 500 &&
-    models.every((id) => options.has(id))
-  const durations = [
-    [1, t('1 hour')],
-    [24, t('24 Hours')],
-    [168, t('7 Days')],
-    [720, t('30 Days')],
-  ] as const
-  const scope = t(
-    'Copy the instructions to your AI. It can create and configure a key for your client automatically. It can manage only AI-issued keys within your limits. Expand access here if needed.'
-  )
-  const issue = current.enabled ? t('Reset AI access') : t('Authorize AI')
-  const revoke = confirm === 'revoke'
-  const warning = t(
-    'Resetting or revoking access invalidates the previous AI token immediately. Existing API keys remain valid.'
-  )
-  let stateLabel = t('off')
-  if (current.enabled) stateLabel = t('Enabled')
-  else if (current.expires_at) stateLabel = t('Expired')
-  const valid = validLimit && validModels && !available.isError
+  const [fresh, setFresh] = useState<{ text: string; copied: boolean }>()
+  const [confirmOff, setConfirmOff] = useState(false)
+  const issue = useMutation({
+    // The full key lives only in this component, never in a query or mutation cache.
+    mutationFn: async () => {
+      const result = await issueAiManagementKey()
+      const text = build(result.key)
+      setFresh({ text, copied: await copyToClipboard(text) })
+      return result.status
+    },
+    onSuccess: (status) => client.setQueryData(props.queryKey, status),
+  })
+  const revoke = useMutation({
+    mutationFn: revokeAiManagementKey,
+    onSuccess: (status) => {
+      setFresh(undefined)
+      setConfirmOff(false)
+      client.setQueryData(props.queryKey, status)
+    },
+  })
+  const on = props.status.enabled
+  let label = t('Copy for my AI')
+  if (issue.isPending) label = t('Preparing…')
+  else if (copiedText) label = t('Copied')
   return (
-    <div className='grid max-w-5xl items-start gap-5 pb-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]'>
-      <Card className='gap-5 p-5 sm:p-6'>
-        <div className='space-y-2'>
-          <CardTitle>{t('AI permissions')}</CardTitle>
-          <p className='text-muted-foreground leading-relaxed'>{scope}</p>
-        </div>
-        <div className='grid gap-4 sm:grid-cols-2'>
-          <div className='grid gap-2'>
-            <Label htmlFor='ai-budget'>
-              {t('Total allocation limit (credits)')}
-            </Label>
-            <Input
-              id='ai-budget'
-              inputMode='decimal'
-              value={limit}
-              aria-invalid={!!limit && !validLimit}
-              placeholder='0.01 – 1,000,000'
-              onChange={(e) => setLimit(e.target.value)}
-            />
-          </div>
-          <div className='grid gap-2'>
-            <Label htmlFor='ai-duration'>{t('Validity')}</Label>
-            <NativeSelect
-              id='ai-duration'
-              value={hours}
-              className='w-full'
-              onChange={(e) => setHours(Number(e.target.value))}
-            >
-              {durations.map(([value, label]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </div>
-        </div>
-        {!!limit && !validLimit && (
-          <p role='alert' className='text-destructive text-xs'>
-            {t('Enter {{min}} to 1,000,000 with up to two decimal places.', {
-              min: minLimit,
-            })}
-          </p>
-        )}
-        <div className='grid gap-2'>
-          <Label htmlFor='ai-models'>{t('Choose models')}</Label>
-          {available.isPending && <LoadingState inline />}
-          {available.isError && (
-            <ErrorState
-              className='min-h-0'
-              title={t('Failed to load models')}
-              onRetry={() => void available.refetch()}
-            />
-          )}
-          {available.isSuccess && (
-            <>
-              <MultiSelect
-                id='ai-models'
-                placeholder={t('Please select at least one model')}
-                selected={models}
-                onChange={setModels}
-                maxVisibleChips={4}
-                options={Array.from(options, (value) => ({
-                  value,
-                  label: value,
-                }))}
-                className='[&_[data-slot=combobox-chip]]:max-w-full'
-              />
-              {!options.size && (
-                <p className='text-muted-foreground text-xs'>
-                  {t('No models available')}
-                </p>
-              )}
-              {!!models.length && !validModels && (
-                <p role='alert' className='text-destructive text-xs'>
-                  {t(
-                    'Select up to 500 available models. Remove unavailable models.'
-                  )}
-                </p>
-              )}
-            </>
-          )}
-        </div>
-        <p className='bg-muted/60 text-muted-foreground rounded-lg p-3 text-xs leading-relaxed'>
-          {t(
-            'Each API key counts at its full limit, regardless of actual usage. Lowering limits, deleting keys, resetting or revoking access never restores allocated credits.'
-          )}
-        </p>
-        <Button
-          className='sm:self-start'
-          size='lg'
-          disabled={props.pending || !valid}
-          onClick={() => setConfirm('issue')}
-        >
-          {issue}
-        </Button>
-      </Card>
-      <Card className='p-5 sm:p-6'>
-        <div className='flex flex-wrap items-center justify-between gap-2'>
-          <CardTitle>{t('Status')}</CardTitle>
-          <Badge
-            variant='secondary'
-            className={current.enabled ? 'bg-success/10 text-success' : ''}
-          >
-            {stateLabel}
-          </Badge>
-        </div>
-        <div className='space-y-2'>
-          <p className='text-muted-foreground text-xs'>
-            {t('Allocated credits')}
-          </p>
-          <p className='text-2xl font-semibold tabular-nums'>
-            {current.allocated}{' '}
-            <span className='text-muted-foreground text-base font-normal'>
-              / {current.limit} {t('credits')}
-            </span>
-          </p>
-          <Progress
-            aria-label={t('Allocated credits')}
-            value={
-              current.limit ? (100 * current.allocated) / current.limit : 0
-            }
-          />
-        </div>
-        {current.enabled && (
-          <>
-            <code className='text-xs break-all'>{current.masked_key}</code>
-            <dl className='grid grid-cols-[auto_1fr] gap-2 text-xs'>
-              <dt className='text-muted-foreground'>{t('Expires at')}</dt>
-              <dd className='text-right'>
-                {dayjs(current.expires_at).format('YYYY-MM-DD HH:mm')}
-              </dd>
-              <dt className='text-muted-foreground'>{t('Last used')}</dt>
-              <dd className='text-right'>
-                {current.last_used_at
-                  ? dayjs(current.last_used_at).format('YYYY-MM-DD HH:mm')
-                  : '—'}
-              </dd>
-            </dl>
-            <p className='max-h-28 overflow-auto text-xs leading-relaxed break-all'>
-              {current.models.join(' · ')}
-            </p>
-            <Button
-              className='text-destructive'
-              variant='outline'
-              disabled={props.pending}
-              onClick={() => setConfirm('revoke')}
-            >
-              {t('Revoke AI access')}
-            </Button>
-          </>
-        )}
-        <p className='text-muted-foreground border-t pt-4 text-xs leading-relaxed'>
-          {t(
-            'Paste only into a trusted AI with HTTP or terminal access. Anyone with these instructions can act within your limits. Never share your long-term sk-mgmt- key.'
-          )}
-        </p>
-      </Card>
-      <ConfirmDialog
-        open={!!confirm}
-        onOpenChange={(open) => {
-          if (!open) setConfirm(null)
-        }}
-        title={revoke ? t('Revoke AI access') : issue}
-        confirmText={t('Confirm')}
-        destructive={revoke}
-        disabled={!revoke && !valid}
-        isLoading={props.pending}
-        desc={
-          <div className='space-y-2'>
-            {!revoke && (
-              <>
-                <p>
-                  {t('Total allocation limit (credits)')} · {limit} ·{' '}
-                  {durations.find(([h]) => h === hours)?.[1]}
-                </p>
-                <p className='max-h-32 overflow-auto break-all'>
-                  {models.join(', ')}
-                </p>
-                <p>{scope}</p>
-              </>
-            )}
-            <p>{warning}</p>
-          </div>
-        }
-        handleConfirm={() => {
-          props.onSubmit(
-            revoke
-              ? null
-              : { limit: Number(limit), models, expires_in_hours: hours }
-          )
-          setConfirm(null)
-        }}
+    <section className='bg-card relative overflow-hidden rounded-3xl border shadow-xs'>
+      <div
+        aria-hidden
+        className='bg-primary/15 pointer-events-none absolute -top-24 right-0 size-96 rounded-full blur-3xl'
       />
-    </div>
+      <div className='relative grid items-center gap-6 p-6 sm:p-8 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:p-10'>
+        <div className='flex min-w-0 flex-col gap-5'>
+          <span className='bg-primary/10 text-primary inline-flex w-fit items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium'>
+            <Sparkles className='size-3.5' />
+            {t('Just say it')}
+          </span>
+          <div className='space-y-3'>
+            <h2 className='text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl'>
+              {t(
+                'Paste one message to your AI. It sets up your keys and channels.'
+              )}
+            </h2>
+            <p className='text-muted-foreground max-w-xl leading-relaxed text-pretty'>
+              {t(
+                'Then just say "switch everything to price first" or "use only the two cheapest channels for gpt-image-2". It calls the API and changes the settings for you, no more clicking through forms.'
+              )}
+            </p>
+          </div>
+          <div className='flex flex-wrap items-center gap-3'>
+            <Button
+              size='lg'
+              className='shadow-primary/30 h-12 rounded-full px-6 text-base shadow-lg transition-transform hover:-translate-y-0.5 active:translate-y-0'
+              disabled={issue.isPending || revoke.isPending}
+              onClick={() => issue.mutate()}
+            >
+              {issue.isPending && <Loader2 className='animate-spin' />}
+              {!issue.isPending && copiedText && <Check />}
+              {!issue.isPending && !copiedText && <ClipboardCopy />}
+              {label}
+            </Button>
+            {on && (
+              <Button
+                variant='ghost'
+                className='text-muted-foreground hover:text-destructive'
+                disabled={revoke.isPending}
+                onClick={() => setConfirmOff(true)}
+              >
+                <Power />
+                {t('Turn off')}
+              </Button>
+            )}
+          </div>
+          <p className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs'>
+            {on ? (
+              <>
+                <span className='bg-success size-2 rounded-full' />
+                <span className='text-foreground font-medium'>{t('On')}</span>
+                <span>·</span>
+                <span>
+                  {props.status.last_used_at
+                    ? t('Last used {{time}}', {
+                        time: dayjs(props.status.last_used_at).format(
+                          'YYYY-MM-DD HH:mm'
+                        ),
+                      })
+                    : t('Not used yet')}
+                </span>
+                <span>·</span>
+                <code>{props.status.masked_key}</code>
+                <span className='basis-full'>
+                  {t(
+                    'Copying again issues a new one; the copy you gave out before stops working.'
+                  )}
+                </span>
+              </>
+            ) : (
+              t('One click is enough. It stays valid until you turn it off.')
+            )}
+          </p>
+          {fresh && <CopiedPanel text={fresh.text} copied={fresh.copied} />}
+          <ClientStrip />
+        </div>
+        <img
+          src={heroImage}
+          alt=''
+          width={880}
+          height={676}
+          className='mx-auto hidden w-full max-w-md drop-shadow-xl select-none sm:block'
+          draggable={false}
+        />
+      </div>
+      <ConfirmDialog
+        open={confirmOff}
+        onOpenChange={setConfirmOff}
+        title={t('Turn off AI key management?')}
+        desc={t(
+          'The copy you gave to your AI stops working at once. Your API keys and their settings stay as they are.'
+        )}
+        confirmText={t('Turn off')}
+        destructive
+        isLoading={revoke.isPending}
+        handleConfirm={() => revoke.mutate()}
+      />
+    </section>
+  )
+}
+
+function Abilities() {
+  const { t } = useTranslation()
+  return (
+    <section aria-labelledby='ai-abilities' className='space-y-4'>
+      <h3 id='ai-abilities' className='text-lg font-semibold'>
+        {t('What it can do for you')}
+      </h3>
+      <ul className='grid gap-4 sm:grid-cols-2 xl:grid-cols-3'>
+        {abilities.map((item) => (
+          <li
+            key={item.title}
+            className='group bg-card hover:border-primary/40 flex flex-col gap-3 rounded-2xl border p-5 shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md'
+          >
+            <div className='flex items-center gap-3'>
+              <img
+                src={item.icon}
+                alt=''
+                width={56}
+                height={56}
+                loading='lazy'
+                className='size-14 shrink-0 transition-transform group-hover:scale-105'
+              />
+              <h4 className='font-semibold'>{t(item.title)}</h4>
+            </div>
+            <p className='text-muted-foreground text-sm leading-relaxed'>
+              {t(item.body)}
+            </p>
+            <p className='bg-primary/5 text-foreground mt-auto flex items-start gap-2 rounded-xl px-3 py-2 text-sm'>
+              <MessageCircle className='text-primary mt-0.5 size-4 shrink-0' />
+              <span>“{t(item.say)}”</span>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function Steps() {
+  const { t } = useTranslation()
+  return (
+    <section aria-labelledby='ai-steps' className='space-y-4'>
+      <h3 id='ai-steps' className='text-lg font-semibold'>
+        {t('Three steps')}
+      </h3>
+      <ol className='grid gap-4 md:grid-cols-3'>
+        {steps.map(([title, body], index) => (
+          <li key={title} className='bg-card flex gap-4 rounded-2xl border p-5'>
+            <span className='bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold'>
+              {index + 1}
+            </span>
+            <div className='space-y-1'>
+              <p className='font-medium'>{t(title)}</p>
+              <p className='text-muted-foreground text-sm leading-relaxed'>
+                {t(body)}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+function Safety() {
+  const { t } = useTranslation()
+  const items = [
+    [
+      ShieldCheck,
+      t('Keys only'),
+      t('It cannot see your balance, top up, or call models with it.'),
+    ],
+    [
+      Power,
+      t('Off anytime'),
+      t(
+        'One click turns it off, and the copy you gave out stops working at once.'
+      ),
+    ],
+    [
+      ScrollText,
+      t('Every change is logged'),
+      t('Each change your AI makes is recorded in the audit log.'),
+    ],
+  ] as const
+  return (
+    <section
+      aria-label={t('Safety')}
+      className='bg-muted/40 grid gap-4 rounded-2xl border p-5 md:grid-cols-3'
+    >
+      {items.map(([Icon, title, body]) => (
+        <div key={title} className='flex gap-3'>
+          <Icon className='text-primary mt-0.5 size-5 shrink-0' />
+          <div className='space-y-1'>
+            <p className='text-sm font-medium'>{title}</p>
+            <p className='text-muted-foreground text-sm leading-relaxed'>
+              {body}
+            </p>
+          </div>
+        </div>
+      ))}
+      <Link
+        to='/usage-logs/audit'
+        className='text-primary text-sm underline-offset-4 hover:underline md:col-span-3'
+      >
+        {t('View the audit log')}
+      </Link>
+    </section>
   )
 }
 
 export function AiKeyManagement() {
   const { t } = useTranslation()
   const userId = useAuthStore((state) => state.auth.user?.id)
-  const client = useQueryClient()
-  const queryKey = ['ai-management-status', userId]
+  const queryKey = ['ai-management-status', userId] as const
   const status = useQuery({
     queryKey,
     queryFn: getAiManagementStatus,
     staleTime: 0,
-    refetchOnWindowFocus: true,
-    refetchInterval: (query) => (query.state.data?.enabled ? 30_000 : false),
   })
-  const [fresh, setFresh] = useState<{ token: string; mask?: string } | null>(
-    null
-  )
-  const change = useMutation({
-    mutationFn: async (grant: AiManagementGrant | null) => {
-      await client.cancelQueries({ queryKey })
-      if (!grant) return revokeAiManagementKey()
-      const issued = await issueAiManagementKey(grant)
-      // Keep the one-time token out of both query and mutation caches.
-      if (!issued.key?.startsWith('sk-ai-')) {
-        throw new Error(t('Failed to generate the management key'))
-      }
-      setFresh({ token: issued.key, mask: issued.status.masked_key })
-      return issued.status
-    },
-    onSuccess: (value) => client.setQueryData(queryKey, value),
-  })
-  const current = status.isSuccess ? status.data : undefined
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>
-        {t('AI key management')}
+        {t('Let AI manage keys')}
       </SectionPageLayout.Title>
       <SectionPageLayout.Content>
-        {status.isPending && <LoadingState inline />}
-        {status.isError && (
-          <ErrorState
-            title={t('Failed to load the management key')}
-            onRetry={() => void status.refetch()}
-          />
-        )}
-        {current && (
-          <GrantPanel
-            key={current.enabled ? current.masked_key : 'off'}
-            current={current}
-            pending={change.isPending}
-            onSubmit={change.mutate}
-          />
-        )}
-        {current?.enabled && fresh && current.masked_key === fresh.mask && (
-          <CopyInstructions
-            token={fresh.token}
-            onClose={() => setFresh(null)}
-          />
-        )}
+        <div className='mx-auto flex w-full max-w-6xl flex-col gap-8 pb-10'>
+          {status.isPending && <LoadingState inline />}
+          {status.isError && (
+            <ErrorState
+              title={t('Failed to load')}
+              onRetry={() => void status.refetch()}
+            />
+          )}
+          {status.isSuccess && (
+            <Hero status={status.data} queryKey={queryKey} />
+          )}
+          <Abilities />
+          <Steps />
+          <Safety />
+        </div>
       </SectionPageLayout.Content>
     </SectionPageLayout>
   )

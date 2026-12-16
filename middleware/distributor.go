@@ -45,15 +45,6 @@ func Distribute() func(c *gin.Context) {
 			abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
 			return
 		}
-		if c.GetBool("ai_managed_token") && modelRequest.Model != "" {
-			// A delegated model ID cannot expand through aliases or a pinned channel.
-			allowed, _ := c.Get("token_model_limit")
-			ids, _ := allowed.(map[string]bool)
-			if !ids[strings.TrimPrefix(modelRequest.Model, "platform-media:")] {
-				abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgDistributorTokenModelForbidden, map[string]any{"Model": modelRequest.Model}))
-				return
-			}
-		}
 		if pin, found, overridden := constraints.ResolvedPin(); found {
 			for _, lost := range overridden {
 				logger.LogWarn(c, fmt.Sprintf(

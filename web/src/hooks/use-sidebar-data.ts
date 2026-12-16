@@ -90,7 +90,7 @@ export function useSidebarData(): SidebarData {
             icon: Key,
           },
           {
-            title: t('AI key management'),
+            title: t('Let AI manage keys'),
             url: '/ai-keys',
             icon: Bot,
           },

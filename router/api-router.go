@@ -281,7 +281,7 @@ func SetApiRouter(router *gin.Engine) {
 			tokenRoute.GET("/search", middleware.SearchRateLimit(), controller.SearchTokens)
 			tokenRoute.GET("/auto-groups", controller.GetTokenAutoGroups)
 			tokenRoute.GET("/routing-options", controller.GetTokenRoutingOptions)
-			// The scoped AI grant and full account management key are independent.
+			// The account management key (sk-mgmt-) and the copy for the owner's AI (sk-ai-) are revoked independently.
 			tokenRoute.GET("/ai-management-key", middleware.DisableCache(), controller.GetAIManagementKey)
 			tokenRoute.POST("/ai-management-key", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("ai-management-key"), middleware.DisableCache(), controller.RotateAIManagementKey)
 			tokenRoute.DELETE("/ai-management-key", middleware.CriticalRateLimit(), middleware.UserCriticalRateLimit("ai-management-key"), middleware.DisableCache(), controller.RevokeAIManagementKey)

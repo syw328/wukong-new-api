@@ -434,16 +434,6 @@ func TokenAuth() func(c *gin.Context) {
 			return
 		}
 
-		if token.AIManaged {
-			// An AI-issued model credential must not unlock account-wide records or billing.
-			path := strings.TrimPrefix(c.FullPath(), "/v1")
-			resource, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
-			switch resource {
-			case "balance", "recharge", "dashboard", "usage", "feedback", "voices":
-				abortWithOpenAiMessage(c, http.StatusForbidden, "This model key cannot access account services", types.ErrorCodeAccessDenied)
-				return
-			}
-		}
 		allowIps := token.GetIpLimits()
 		if len(allowIps) > 0 {
 			clientIp := c.ClientIP()
@@ -511,9 +501,6 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 	c.Set("token_key", token.Key)
 	c.Set("token_name", token.Name)
 	c.Set("token_unlimited_quota", token.UnlimitedQuota)
-	if token.AIManaged {
-		c.Set("ai_managed_token", true)
-	}
 	if !token.UnlimitedQuota {
 		c.Set("token_quota", token.RemainQuota)
 	}
@@ -536,7 +523,7 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 		}
 	}
 	if len(parts) > 1 {
-		if !token.AIManaged && model.IsAdmin(token.UserId) {
+		if model.IsAdmin(token.UserId) {
 			id, err := strconv.Atoi(parts[1])
 			if err != nil {
 				abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorInvalidChannelId))
@@ -561,48 +548,37 @@ func abortManagementAuth(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{"type": code, "code": code, "message": message}})
 }
 
-// ManagementKeyAuth admits an owner or scoped AI credential only on the /v1/keys
-// endpoints. Model keys are refused before any lookup, and TokenAuth never
-// resolves a management key, so neither credential reaches the other surface.
+// ManagementKeyAuth admits the owner's sk-mgmt- key or the AI copy (sk-ai-)
+// only on the /v1/keys endpoints. Both have the same powers; the AI copy is
+// marked so the audit log can tell them apart. Model keys are refused before
+// any lookup, and TokenAuth never resolves a management key.
 func ManagementKeyAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		presented, ok := authorizationToken(c.GetHeader("Authorization"))
 		if !ok {
-			abortManagementAuth(c, http.StatusUnauthorized, "management_key_required", "Send a management credential as Authorization: Bearer")
+			abortManagementAuth(c, http.StatusUnauthorized, "management_key_required", "Send a management key as Authorization: Bearer")
 			return
 		}
-		var userID int
-		var fingerprint string
-		var err error
-		switch {
-		case strings.HasPrefix(presented, model.AIManagementPrefix):
-			var grant *model.AIKeyGrant
-			grant, err = model.ValidateAIManagementKey(presented)
-			if err == nil {
-				c.Set("ai_key_grant", grant)
-				userID, fingerprint = grant.UserId, grant.KeyHash
-			}
-		case strings.HasPrefix(presented, model.ManagementKeyPrefix):
-			var key *model.ManagementKey
-			key, err = model.ValidateManagementKey(presented)
-			if err == nil {
-				model.TouchManagementKey(key)
-				userID, fingerprint = key.UserId, key.KeyHash
-			}
-		default:
-			abortManagementAuth(c, http.StatusForbidden, "management_key_required", "Use a management credential, not a model API key")
+		store := model.AccountManagementKeys
+		if strings.HasPrefix(presented, model.AIManagementKeyPrefix) {
+			store = model.AIManagementKeys
+			c.Set("ai_management_key", true)
+		} else if !strings.HasPrefix(presented, model.ManagementKeyPrefix) {
+			abortManagementAuth(c, http.StatusForbidden, "management_key_required", "Use a management key (sk-mgmt- or sk-ai-), not a model API key")
 			return
 		}
+		key, err := store.Validate(presented)
 		if err != nil {
 			if errors.Is(err, model.ErrManagementKeyInvalid) {
-				abortManagementAuth(c, http.StatusUnauthorized, "invalid_management_key", "The management credential is invalid, expired or revoked")
+				abortManagementAuth(c, http.StatusUnauthorized, "invalid_management_key", "The management key is invalid, reset or revoked")
 			} else {
 				common.SysLog("ManagementKeyAuth lookup error: " + err.Error())
 				abortManagementAuth(c, http.StatusInternalServerError, "database_error", common.TranslateMessage(c, i18n.MsgDatabaseError))
 			}
 			return
 		}
-		user, err := model.GetUserCache(userID)
+		store.Touch(key)
+		user, err := model.GetUserCache(key.UserId)
 		if err != nil || user.Status != common.UserStatusEnabled {
 			abortManagementAuth(c, http.StatusForbidden, "account_unavailable", common.TranslateMessage(c, i18n.MsgAuthUserBanned))
 			return
@@ -611,7 +587,7 @@ func ManagementKeyAuth() gin.HandlerFunc {
 		c.Set("username", user.Username)
 		c.Set("role", user.Role)
 		c.Set("group", user.Group)
-		c.Set("management_key_ref", fingerprint)
+		c.Set("management_key_ref", key.KeyHash)
 		user.WriteContext(c)
 		c.Next()
 	}
