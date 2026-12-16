@@ -151,3 +151,16 @@ export interface ManagementKeyStatus {
   created_at: string | null
   last_used_at: string | null
 }
+
+export interface AiManagementGrant {
+  limit: number
+  models: string[]
+  expires_in_hours: number
+}
+
+export interface AiManagementStatus extends ManagementKeyStatus {
+  expires_at: string | null
+  limit: number
+  allocated: number
+  models: string[]
+}

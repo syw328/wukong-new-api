@@ -17,8 +17,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { api } from '@/lib/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import type {
+  AiManagementGrant,
+  AiManagementStatus,
   ApiKey,
   ApiResponse,
   GetApiKeysParams,
@@ -148,4 +151,21 @@ export async function deleteManagementKey(): Promise<
 > {
   const res = await api.delete('/api/token/management-key')
   return res.data
+}
+
+const aiManagementPath = '/api/token/ai-management-key'
+
+export async function getAiManagementStatus(): Promise<AiManagementStatus> {
+  return requireServerSuccess((await api.get(aiManagementPath)).data).data
+}
+
+export async function issueAiManagementKey(
+  grant: AiManagementGrant
+): Promise<{ key: string; status: AiManagementStatus }> {
+  return requireServerSuccess((await api.post(aiManagementPath, grant)).data)
+    .data
+}
+
+export async function revokeAiManagementKey(): Promise<AiManagementStatus> {
+  return requireServerSuccess((await api.delete(aiManagementPath)).data).data
 }

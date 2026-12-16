@@ -411,6 +411,8 @@ export function buildAuditDetails(entry: AuditLog, t: TFunction) {
   else if (authMethod === 'access_token') authentication = t('Access Token')
   else if (authMethod === 'management_key') {
     authentication = t('API management key')
+  } else if (authMethod === 'ai_management_key') {
+    authentication = t('AI key management')
   } else if (authMethod === 'api_key') authentication = t('API key')
   else if (authMethod) authentication = loginMethodLabel(authMethod, t)
 

@@ -18,6 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   Activity,
+  Bot,
   Box,
   ClipboardList,
   CreditCard,
@@ -87,6 +88,11 @@ export function useSidebarData(): SidebarData {
             title: t('API Keys'),
             url: '/keys',
             icon: Key,
+          },
+          {
+            title: t('AI key management'),
+            url: '/ai-keys',
+            icon: Bot,
           },
           {
             title: t('Usage Logs'),

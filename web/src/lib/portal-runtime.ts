@@ -31,6 +31,7 @@ export function portalRuntime(): PortalRuntime {
 }
 
 const consoleRoots = new Set([
+  'ai-keys',
   'channels',
   'chat',
   'chat2link',

@@ -110,6 +110,7 @@ it('uses the returned authentication method for personal access records', async 
 
 it.each([
   ['management_key', 'API management key'],
+  ['ai_management_key', 'AI key management'],
   ['api_key', 'API key'],
 ])('names key changes made through the API by %s', async (method, label) => {
   const { dialog } = await openDetails({ ...entry, auth_method: method })
@@ -118,6 +119,8 @@ it.each([
 })
 
 it.each([
+  ['ai_management_key.generate', '授权给 AI'],
+  ['ai_management_key.revoke', '撤销 AI 授权'],
   ['token.create', '创建 API 令牌「1」（ID: 11）'],
   ['token.update', '更新 API 令牌「1」（ID: 11）'],
   ['token.status_update', '更新 API 令牌「1」（ID: 11）'],

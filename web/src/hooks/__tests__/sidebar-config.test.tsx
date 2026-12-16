@@ -73,6 +73,28 @@ function sidebarFor(admin?: object, user?: object, canConfigure = true) {
   return result
 }
 
+describe('AI key management sidebar', () => {
+  it('follows API Keys with its own active state', () => {
+    const items = sidebarFor().result.current.flatMap((group) => group.items)
+    const index = items.findIndex((item) => item.title === 'API Keys')
+    expect(index).toBeGreaterThanOrEqual(0)
+    expect(items[index + 1].title).toBe('AI key management')
+    expect(checkIsActive('/ai-keys', items[index])).toBe(false)
+    expect(checkIsActive('/ai-keys', items[index + 1])).toBe(true)
+  })
+
+  it.each(['admin', 'user'])('respects the %s token setting', (source) => {
+    const hidden = { console: { enabled: true, token: false } }
+    const { result } =
+      source === 'admin' ? sidebarFor(hidden) : sidebarFor(undefined, hidden)
+    const titles = result.current.flatMap((group) =>
+      group.items.map((item) => item.title)
+    )
+    expect(titles).not.toContain('API Keys')
+    expect(titles).not.toContain('AI key management')
+  })
+})
+
 describe('security sidebar visibility', () => {
   it('old configurations show Security & Access immediately after Profile and keep API Keys', () => {
     const { result } = sidebarFor(

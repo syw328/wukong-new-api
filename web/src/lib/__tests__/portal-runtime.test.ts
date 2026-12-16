@@ -67,6 +67,8 @@ describe('mounted portal paths and storage', () => {
     mountedPortal()
     expect(portalPagePath('/pricing')).toBe('/api/pricing')
     expect(portalPagePath('/api/pricing')).toBe('/api/pricing')
+    expect(portalPagePath('/ai-keys')).toBe('/api/console/ai-keys')
+    expect(portalInternalPath('/api/console/ai-keys')).toBe('/ai-keys')
     expect(portalPagePath('/keys')).toBe('/api/console/keys')
     expect(portalInternalPath('/api/console/keys')).toBe('/keys')
     expect(portalRequestPath('/api/user/self')).toBe(
