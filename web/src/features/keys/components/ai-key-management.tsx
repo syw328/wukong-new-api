@@ -299,7 +299,7 @@ function GrantPanel(props: {
                 <p>{scope}</p>
               </>
             )}
-            {current.enabled && <p>{warning}</p>}
+            <p>{warning}</p>
           </div>
         }
         handleConfirm={() => {
@@ -325,6 +325,7 @@ export function AiKeyManagement() {
     queryFn: getAiManagementStatus,
     staleTime: 0,
     refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.enabled ? 30_000 : false),
   })
   const [fresh, setFresh] = useState<{ token: string; mask?: string } | null>(
     null

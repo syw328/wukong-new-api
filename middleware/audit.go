@@ -227,6 +227,10 @@ func TokenOperationAudit() gin.HandlerFunc {
 			action, content = "token.key_view", "API token key access"
 		case "POST /api/token/batch/keys":
 			action, content = "token.key_view_batch", "API token batch key access"
+		case "POST /api/token/ai-management-key":
+			action, content = "ai_management_key.generate", "AI management key generation"
+		case "DELETE /api/token/ai-management-key":
+			action, content = "ai_management_key.revoke", "AI management key revocation"
 		case "POST /api/token/management-key":
 			action, content = "management_key.generate", "API management key generation"
 		case "DELETE /api/token/management-key":
@@ -255,6 +259,9 @@ func TokenOperationAudit() gin.HandlerFunc {
 		}
 		if strings.HasPrefix(c.FullPath(), "/v1/") {
 			entry.AuthMethod, entry.TokenRef = "management_key", c.GetString("management_key_ref")
+			if _, ok := c.Get("ai_key_grant"); ok {
+				entry.AuthMethod = "ai_management_key"
+			}
 			if c.FullPath() == "/v1/key" {
 				entry.AuthMethod, entry.TokenRef = "api_key", ""
 			}

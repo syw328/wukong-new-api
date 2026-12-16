@@ -92,7 +92,9 @@ func TestHardDeleteUserPublishesTombstoneAndPurgesAuthenticationData(t *testing.
 	require.NoError(t, DB.Create(&TwoFABackupCode{UserId: user.Id, CodeHash: "hash"}).Error)
 	require.NoError(t, DB.Create(&PasskeyCredential{UserID: user.Id, CredentialID: "credential-success", PublicKey: "public-key"}).Error)
 	require.NoError(t, DB.Create(&UserOAuthBinding{UserId: user.Id, ProviderId: 1, ProviderUserId: "provider-user-success"}).Error)
-	_, _, err := RotateManagementKey(user.Id)
+	_, _, err := RotateAIKeyGrant(user.Id, 100, "gpt-image-2", 24)
+	require.NoError(t, err)
+	_, _, err = RotateManagementKey(user.Id)
 	require.NoError(t, err)
 	require.NoError(t, DB.Create(&UserSession{
 		SID: "hard-delete-success-session", UserID: user.Id, Version: 1, UserAuthVersion: 1,
@@ -120,6 +122,7 @@ func TestHardDeleteUserPublishesTombstoneAndPurgesAuthenticationData(t *testing.
 		&PasskeyCredential{},
 		&UserOAuthBinding{},
 		&ManagementKey{},
+		&AIKeyGrant{},
 		&UserSession{},
 		&AuthFlow{},
 		&ExternalIdentityClaim{},

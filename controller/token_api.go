@@ -320,6 +320,9 @@ func keyAPIChangedFields(previous, current *model.Token) []string {
 // saveKeyAPIChange verifies changed custom routes against the platform, saves
 // the key and fills the audit record. It answers the request on failure.
 func saveKeyAPIChange(c *gin.Context, previous, token *model.Token) bool {
+	if !checkAIScope(c, token) {
+		return false
+	}
 	if token.RoutingPolicy != previous.RoutingPolicy {
 		policy, err := token.GetRoutingPolicy()
 		if err == nil {
@@ -330,9 +333,7 @@ func saveKeyAPIChange(c *gin.Context, previous, token *model.Token) bool {
 			return false
 		}
 	}
-	if err := token.Update(); err != nil {
-		common.SysError(fmt.Sprintf("failed to update token %d over the API: %v", token.Id, err))
-		abortKeyAPI(c, http.StatusInternalServerError, "database_error", "The key could not be saved")
+	if !writeManagedKey(c, previous, token) {
 		return false
 	}
 	params := tokenAuditParams(c)
@@ -343,6 +344,9 @@ func saveKeyAPIChange(c *gin.Context, previous, token *model.Token) bool {
 
 func ownedKey(c *gin.Context, id int) (*model.Token, bool) {
 	token, err := model.GetTokenByIds(id, c.GetInt("id"))
+	if grant := aiGrant(c); grant != nil && err == nil && (!token.AIManaged || !grant.Allows(token)) {
+		err = gorm.ErrRecordNotFound
+	}
 	if err == nil {
 		return token, true
 	}
@@ -399,19 +403,30 @@ var managedKeyFields = []string{"name", "status", "routing_policy", "model_limit
 // ListManagedKeys answers GET /v1/keys for the management key's account.
 func ListManagedKeys(c *gin.Context) {
 	page := common.GetPageQuery(c)
-	tokens, err := model.GetAllUserTokens(c.GetInt("id"), page.GetStartIdx(), page.GetPageSize())
+	var tokens []*model.Token
+	var total int64
+	var err error
+	if grant := aiGrant(c); grant != nil {
+		tokens, total, err = grant.ListTokens(page.GetStartIdx(), page.GetPageSize())
+	} else {
+		userID := c.GetInt("id")
+		tokens, err = model.GetAllUserTokens(userID, page.GetStartIdx(), page.GetPageSize())
+		if err == nil {
+			total, err = model.CountUserTokens(userID)
+		}
+	}
 	if err != nil {
 		abortKeyAPI(c, http.StatusInternalServerError, "database_error", "Keys could not be read")
 		return
 	}
-	total, _ := model.CountUserTokens(c.GetInt("id"))
+
 	views := make([]apiKeyView, 0, len(tokens))
 	for _, token := range tokens {
 		views = append(views, buildAPIKeyView(token))
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.JSON(http.StatusOK, gin.H{"object": "list", "data": views, "total": total, "page": page.GetPage(),
-		"page_size": page.GetPageSize(), "has_more": int64(page.GetStartIdx()+len(views)) < total})
+		"page_size": page.GetPageSize(), "has_more": int64(page.GetStartIdx()+len(tokens)) < total})
 }
 
 func GetManagedKey(c *gin.Context) {
@@ -447,11 +462,17 @@ func CreateManagedKey(c *gin.Context) {
 	token := &model.Token{UserId: c.GetInt("id"), Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now,
 		ExpiredTime: -1, UnlimitedQuota: true}
 	// Same default as the console's new-key drawer: one automatic reliability-first strategy.
-	if _, set := fields["routing_policy"]; !set && service.PlatformKeyRoutingEnabled() {
+	if grant := aiGrant(c); grant != nil {
+		token.ModelLimitsEnabled, token.ModelLimits = true, grant.ModelIDs
+	}
+	if _, set := fields["routing_policy"]; !set && (service.PlatformKeyRoutingEnabled() || aiGrant(c) != nil) {
 		fields["routing_policy"] = json.RawMessage(`{"version":2,"mode":"automatic","default_strategy":"most_reliable","allowed_strategies":["most_reliable"],"allow_fixed_routes":false,"model_rules":[]}`)
 	}
 	if field, message := applyKeyAPIFields(token, fields); field != "" {
 		abortKeyAPIField(c, "invalid_request_error", message, field)
+		return
+	}
+	if !checkAIScope(c, token) {
 		return
 	}
 	policy, err := token.GetRoutingPolicy()
@@ -468,9 +489,7 @@ func CreateManagedKey(c *gin.Context) {
 		return
 	}
 	token.Key = key
-	if err := token.Insert(); err != nil {
-		common.SysError("failed to create token over the API: " + err.Error())
-		abortKeyAPI(c, http.StatusInternalServerError, "database_error", "The key could not be saved")
+	if !writeManagedKey(c, nil, token) {
 		return
 	}
 	params := tokenAuditParams(c)
@@ -514,8 +533,7 @@ func DeleteManagedKey(c *gin.Context) {
 	}
 	params := tokenAuditParams(c)
 	params["id"], params["name"] = token.Id, token.Name
-	if err := token.Delete(); err != nil {
-		abortKeyAPI(c, http.StatusInternalServerError, "database_error", "The key could not be deleted")
+	if !writeManagedKey(c, token, nil) {
 		return
 	}
 	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
@@ -532,11 +550,15 @@ func GetManagedKeyRoutes(c *gin.Context) {
 		abortKeyAPI(c, http.StatusInternalServerError, "database_error", "The account could not be read")
 		return
 	}
-	groups := []string{}
-	for group := range service.GetUserUsableGroups(user.Group) {
-		groups = append(groups, group)
+	models := managementModels(user.Group)
+	if grant := aiGrant(c); grant != nil {
+		allowed := grant.Models()
+		models = slices.DeleteFunc(models, func(id string) bool { return !slices.Contains(allowed, id) })
+		if name := c.Query("model"); name != "" && !slices.Contains(models, name) {
+			abortKeyAPI(c, http.StatusForbidden, "owner_approval_required", "Ask the owner to authorize this model in the console")
+			return
+		}
 	}
-	models := service.GetGroupsEnabledModels(groups)
 	slices.Sort(models)
 	body := gin.H{"object": "key.available_routes", "strategies": model.TokenRoutingStrategies, "models": models}
 	name := c.Query("model")

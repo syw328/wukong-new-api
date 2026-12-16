@@ -49,7 +49,7 @@ func SetWebRouter(router *gin.Engine, assets WebAssets, pluginDispatcher gin.Han
 				target := c.Request.URL.RequestURI()
 				root := strings.Split(strings.TrimPrefix(c.Request.URL.Path, "/"), "/")[0]
 				switch root {
-				case "channels", "chat", "chat2link", "dashboard", "errors", "keys", "models", "playground", "profile", "redemption-codes", "security", "subscriptions", "system-info", "system-settings", "task-plugins", "usage-logs", "users", "wallet":
+				case "channels", "chat", "chat2link", "dashboard", "errors", "keys", "ai-keys", "models", "playground", "profile", "redemption-codes", "security", "subscriptions", "system-info", "system-settings", "task-plugins", "usage-logs", "users", "wallet":
 					target = "/console" + target
 				}
 				c.Redirect(http.StatusFound, primaryOrigin+"/api"+target)
