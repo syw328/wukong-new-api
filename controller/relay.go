@@ -95,22 +95,13 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if newAPIError != nil {
 			logger.LogError(c, fmt.Sprintf("relay error: %s", common.LocalLogPreview(newAPIError.Error())))
 			newAPIError.SetMessage(common.MessageWithRequestId(newAPIError.Error(), requestId))
-			if relayFormat == types.RelayFormatOpenAI && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
-				// A role or keepalive frame may already have started the stream.
-				// Keep failures in SSE so clients cannot mistake them for EOF.
-				_ = helper.ObjectData(c, gin.H{"error": newAPIError.ToOpenAIError()})
-				helper.Done(c)
-				return
-			}
 			switch relayFormat {
 			case types.RelayFormatOpenAIRealtime:
 				helper.WssError(c, ws, newAPIError.ToOpenAIError())
 			case types.RelayFormatClaude:
 				writeClaudeRelayError(c, newAPIError)
 			default:
-				c.JSON(newAPIError.StatusCode, gin.H{
-					"error": newAPIError.ToOpenAIError(),
-				})
+				writeOpenAIRelayError(c, relayFormat, newAPIError)
 			}
 		}
 	}()
@@ -314,6 +305,31 @@ func addUsedChannel(c *gin.Context, channelId int) {
 	useChannel := c.GetStringSlice("use_channel")
 	useChannel = append(useChannel, fmt.Sprintf("%d", channelId))
 	c.Set("use_channel", useChannel)
+}
+
+// refusedBeforeStream reports a definite refusal: no answer was started and
+// none is pending. 408, 409 and 5xx may hide an accepted request, and client
+// SDKs resend those on their own.
+func refusedBeforeStream(c *gin.Context, status int) bool {
+	return !c.Writer.Written() && status >= 400 && status < 500 &&
+		status != http.StatusRequestTimeout && status != http.StatusConflict
+}
+
+func writeOpenAIRelayError(c *gin.Context, relayFormat types.RelayFormat, apiErr *types.NewAPIError) {
+	response := gin.H{"error": apiErr.ToOpenAIError()}
+	if relayFormat == types.RelayFormatOpenAI && strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
+		if !refusedBeforeStream(c, apiErr.StatusCode) {
+			// Keep failures of a started stream in SSE so clients cannot mistake
+			// them for EOF.
+			_ = helper.ObjectData(c, response)
+			helper.Done(c)
+			return
+		}
+		// Only the SSE headers were set. A refusal keeps its real status, or
+		// clients take the 200 for a broken stream and resend the request.
+		c.Header("Content-Type", "application/json; charset=utf-8")
+	}
+	c.JSON(apiErr.StatusCode, response)
 }
 
 func writeClaudeRelayError(c *gin.Context, apiErr *types.NewAPIError) {

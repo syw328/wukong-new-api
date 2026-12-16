@@ -44,6 +44,42 @@ func TestClaudeRelayErrorBeforeAndAfterFirstFrame(t *testing.T) {
 	}
 }
 
+func TestOpenAIRelayErrorBeforeAndAfterFirstFrame(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		started bool
+		code    int
+	}{
+		{http.StatusBadRequest, false, http.StatusBadRequest},
+		{http.StatusPaymentRequired, false, http.StatusPaymentRequired},
+		{http.StatusTooManyRequests, false, http.StatusTooManyRequests},
+		{http.StatusBadRequest, true, http.StatusOK},
+		// The request may have been accepted: SDKs must not resend it on their own.
+		{http.StatusConflict, false, http.StatusOK},
+		{http.StatusBadGateway, false, http.StatusOK},
+	} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		helper.SetEventStreamHeaders(c)
+		if tc.started {
+			_, writeErr := c.Writer.WriteString(": ping\n\n")
+			require.NoError(t, writeErr)
+		}
+		writeOpenAIRelayError(c, types.RelayFormatOpenAI,
+			types.WithOpenAIError(types.OpenAIError{Type: "invalid_request_error", Message: "refused"}, tc.status))
+		assert.Equal(t, tc.code, recorder.Code)
+		if tc.code == http.StatusOK {
+			assert.Contains(t, recorder.Body.String(), `data: {"error"`)
+			assert.Contains(t, recorder.Body.String(), "data: [DONE]")
+		} else {
+			assert.Contains(t, recorder.Result().Header.Get("Content-Type"), "application/json")
+			assert.NotContains(t, recorder.Body.String(), "data:")
+			assert.Contains(t, recorder.Body.String(), `"message":"refused"`)
+		}
+	}
+}
+
 func TestProcessChannelErrorUsesSnapshotWithoutLeakingChannelMetadata(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	previousDB, previousLogDB := model.DB, model.LOG_DB
