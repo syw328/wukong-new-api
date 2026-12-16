@@ -21,8 +21,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { PlatformModelsPage } from '@/features/platform-models'
-import { portalRuntime } from '@/lib/portal-runtime'
 
 import {
   LoadingSkeleton,
@@ -38,7 +36,7 @@ import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
 
-function LegacyPricing() {
+export default function LegacyPricing() {
   const { t } = useTranslation()
   const [selectedModelName, setSelectedModelName] = useState<string | null>(
     null
@@ -288,8 +286,4 @@ function LegacyPricing() {
       </div>
     </PublicLayout>
   )
-}
-
-export function Pricing() {
-  return portalRuntime().basePath ? <PlatformModelsPage /> : <LegacyPricing />
 }

@@ -38,3 +38,16 @@ it.each(['en', 'zhTW'])(
 it('a standalone New API keeps browser language detection', () => {
   expect(createInterfaceLanguageDetector().detect()).toBe('en-US')
 })
+
+it('loads a saved language on demand and keeps English fallback and Chinese available', async () => {
+  mountPortalRuntime()
+  window.localStorage.setItem('newapi:portal:i18nextLng', 'fr')
+  const { default: i18n } = await import('../config')
+  await i18n.changeLanguage('fr')
+  expect(i18n.t('Cancel')).toBe('Annuler')
+  expect(i18n.hasResourceBundle('ja', 'translation')).toBe(false)
+  await i18n.changeLanguage('zhCN')
+  expect(i18n.t('Cancel')).toBe('取消')
+  await i18n.changeLanguage('en')
+  expect(i18n.t('Cancel')).toBe('Cancel')
+})

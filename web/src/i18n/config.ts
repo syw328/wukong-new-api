@@ -16,35 +16,40 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import i18n from 'i18next'
+import i18n, { type BackendModule } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 
 import { createInterfaceLanguageDetector } from './languages'
 import en from './locales/en.json'
-import fr from './locales/fr.json'
-import ja from './locales/ja.json'
-import ru from './locales/ru.json'
-import vi from './locales/vi.json'
-import zhTW from './locales/zh-TW.json'
 import zhCN from './locales/zh.json'
 
-export const resources = {
-  en,
-  zhCN,
-  fr,
-  ru,
-  ja,
-  vi,
-  zhTW,
-} as const
+const loaders = {
+  fr: () => import('./locales/fr.json'),
+  ru: () => import('./locales/ru.json'),
+  ja: () => import('./locales/ja.json'),
+  vi: () => import('./locales/vi.json'),
+  zhTW: () => import('./locales/zh-TW.json'),
+}
+
+const languageBackend: BackendModule = {
+  type: 'backend',
+  init() {},
+  async read(language, _namespace) {
+    const load = loaders[language as keyof typeof loaders]
+    return load ? (await load()).default.translation : {}
+  },
+}
 
 // Detection order, cache and the portal's Simplified Chinese default live in
 // the detector, so i18n.init does not pass `detection` overrides.
 i18n
   .use(createInterfaceLanguageDetector())
+  .use(languageBackend)
   .use(initReactI18next)
   .init({
-    resources,
+    resources: { en, zhCN },
+    partialBundledLanguages: true,
+    initAsync: false,
     fallbackLng: 'en',
     supportedLngs: ['en', 'zhCN', 'fr', 'ru', 'ja', 'vi', 'zhTW'],
     load: 'currentOnly',

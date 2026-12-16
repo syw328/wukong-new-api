@@ -17,11 +17,25 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { createFileRoute, redirect } from '@tanstack/react-router'
+import { lazy, Suspense } from 'react'
 import z from 'zod'
 
-import { Pricing } from '@/features/pricing'
+import { LoadingState } from '@/components/loading-state'
+import { PlatformModelsPage } from '@/features/platform-models'
 import { getModuleAccessForGuard } from '@/lib/nav-modules'
+import { portalRuntime } from '@/lib/portal-runtime'
 import { useAuthStore } from '@/stores/auth-store'
+
+const LegacyPricing = lazy(() => import('@/features/pricing'))
+
+function Pricing() {
+  if (portalRuntime().basePath) return <PlatformModelsPage />
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <LegacyPricing />
+    </Suspense>
+  )
+}
 
 const pricingSearchSchema = z.object({
   search: z.string().optional(),
@@ -37,6 +51,8 @@ const pricingSearchSchema = z.object({
 })
 
 export const Route = createFileRoute('/pricing/')({
+  // The portal opens here. Load the listing alongside the status checks.
+  codeSplitGroupings: [],
   validateSearch: pricingSearchSchema,
   beforeLoad: async ({ context, location }) => {
     const access = await getModuleAccessForGuard(context.queryClient, 'pricing')

@@ -16,7 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { render, screen } from '@testing-library/react'
+import { toc } from '@lobehub/icons'
+import { render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 
 import {
@@ -257,13 +258,13 @@ it.each(
   )
 )(
   'groups $model under $category and displays its provider icon',
-  ({ model, category, label }) => {
+  async ({ model, category, label }) => {
     expect(getModelCategory(model)).toBe(category)
     render(<ModelBadge modelName={model} />)
     expect(screen.getByText(model.trim())).toBeVisible()
     const icon = screen.getByLabelText(label)
     expect(icon).toBeVisible()
-    expect(icon.querySelector('svg, img')).not.toBeNull()
+    await waitFor(() => expect(icon.querySelector('svg, img')).not.toBeNull())
   }
 )
 
@@ -310,5 +311,7 @@ it('shows the OpenAI icon in the mobile inspection button', () => {
 })
 
 it('makes the Wan icon available to model icon selectors', () => {
-  expect(getLobeIconNames()).toContain('Wan')
+  const names = getLobeIconNames()
+  expect(names).toContain('Wan')
+  expect(names).toEqual(expect.arrayContaining(toc.map((icon) => icon.id)))
 })

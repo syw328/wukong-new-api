@@ -25,12 +25,34 @@ For commercial licensing, please contact support@quantumnous.com
  * - Chained properties: "OpenAI.Avatar.type={'platform'}"
  * - Size parameter: getLobeIcon("OpenAI", 20)
  */
-import * as LobeIcons from '@lobehub/icons'
-import type React from 'react'
 
+import Claude from '@lobehub/icons/es/Claude/components/Color'
+import DeepSeek from '@lobehub/icons/es/DeepSeek/components/Color'
+import Doubao from '@lobehub/icons/es/Doubao/components/Color'
+import Flux from '@lobehub/icons/es/Flux/components/Mono'
+import Gemini from '@lobehub/icons/es/Gemini/components/Color'
+import Hunyuan from '@lobehub/icons/es/Hunyuan/components/Color'
+import Jimeng from '@lobehub/icons/es/Jimeng/components/Color'
+import Kling from '@lobehub/icons/es/Kling/components/Color'
+import Midjourney from '@lobehub/icons/es/Midjourney/components/Mono'
+import Minimax from '@lobehub/icons/es/Minimax/components/Color'
+import Mistral from '@lobehub/icons/es/Mistral/components/Color'
+import Moonshot from '@lobehub/icons/es/Moonshot/components/Mono'
+import Ollama from '@lobehub/icons/es/Ollama/components/Mono'
+import OpenAI from '@lobehub/icons/es/OpenAI/components/Mono'
+import Qwen from '@lobehub/icons/es/Qwen/components/Color'
+import Suno from '@lobehub/icons/es/Suno/components/Mono'
+import { toc } from '@lobehub/icons/es/toc'
+import Vidu from '@lobehub/icons/es/Vidu/components/Mono'
+import XAI from '@lobehub/icons/es/XAI/components/Mono'
+import Zhipu from '@lobehub/icons/es/Zhipu/components/Color'
+import { Suspense } from 'react'
+
+import { IconLumen } from '@/assets/custom/icon-lumen'
 import { IconSub2api } from '@/assets/custom/icon-sub2api'
 import { IconWan } from '@/assets/custom/icon-wan'
-import { IconLumen } from '@/assets/custom/icon-lumen'
+
+import { RegistryIcon } from './lobe-registry-icon'
 
 const CUSTOM_ICONS: Record<string, React.ComponentType<{ size?: number }>> = {
   Sub2API: IconSub2api,
@@ -38,38 +60,29 @@ const CUSTOM_ICONS: Record<string, React.ComponentType<{ size?: number }>> = {
   Lumen: IconLumen,
 }
 
-/**
- * Parse a property value from string to appropriate type
- * @param raw - Raw string value
- * @returns Parsed value (boolean, number, or string)
- */
-function parseValue(raw: string | undefined | null): string | number | boolean {
-  if (raw == null) return true
-
-  let v = String(raw).trim()
-
-  // Remove curly braces
-  if (v.startsWith('{') && v.endsWith('}')) {
-    v = v.slice(1, -1).trim()
-  }
-
-  // Remove quotes
-  if (
-    (v.startsWith('"') && v.endsWith('"')) ||
-    (v.startsWith("'") && v.endsWith("'"))
-  ) {
-    return v.slice(1, -1)
-  }
-
-  // Boolean
-  if (v === 'true') return true
-  if (v === 'false') return false
-
-  // Number
-  if (/^-?\d+(?:\.\d+)?$/.test(v)) return Number(v)
-
-  // Return as string
-  return v
+// Keep the common marketplace logos synchronous without shipping the whole
+// icon picker (including avatars and wordmarks) on every portal visit.
+const MARKET_ICONS: typeof CUSTOM_ICONS = {
+  'Claude.Color': Claude,
+  'DeepSeek.Color': DeepSeek,
+  'Doubao.Color': Doubao,
+  'Gemini.Color': Gemini,
+  Flux,
+  Ollama,
+  'Hunyuan.Color': Hunyuan,
+  'Jimeng.Color': Jimeng,
+  'Mistral.Color': Mistral,
+  'Kling.Color': Kling,
+  Midjourney,
+  'Minimax.Color': Minimax,
+  Moonshot,
+  OpenAI,
+  'OpenAI.Color': OpenAI,
+  'Qwen.Color': Qwen,
+  Suno,
+  Vidu,
+  XAI,
+  'Zhipu.Color': Zhipu,
 }
 
 /**
@@ -87,18 +100,7 @@ export function getLobeIcon(
   iconName: string | undefined | null,
   size: number = 20
 ): React.ReactNode {
-  if (!iconName || typeof iconName !== 'string') {
-    return (
-      <div
-        className='bg-muted text-muted-foreground flex items-center justify-center rounded-full text-xs font-medium'
-        style={{ width: size, height: size }}
-      >
-        ?
-      </div>
-    )
-  }
-
-  const trimmedName = iconName.trim()
+  const trimmedName = typeof iconName === 'string' ? iconName.trim() : ''
   if (!trimmedName) {
     return (
       <div
@@ -110,77 +112,21 @@ export function getLobeIcon(
     )
   }
 
-  // Parse component path and chained properties
-  const segments = trimmedName.split('.')
-  const baseKey = segments[0]
-  const CustomIcon = CUSTOM_ICONS[baseKey]
-  if (CustomIcon) {
-    return <CustomIcon size={size} />
-  }
-  const BaseIcon = (LobeIcons as Record<string, unknown>)[baseKey] as
-    | Record<string, unknown>
-    | undefined
-
-  let IconComponent: React.ComponentType<Record<string, unknown>> | undefined
-  let propStartIndex: number
-
-  if (BaseIcon && segments.length > 1 && BaseIcon[segments[1]]) {
-    IconComponent = BaseIcon[segments[1]] as React.ComponentType<
-      Record<string, unknown>
+  const Icon =
+    CUSTOM_ICONS[trimmedName.split('.')[0]] ?? MARKET_ICONS[trimmedName]
+  if (Icon) return <Icon size={size} />
+  return (
+    <Suspense
+      fallback={<span aria-hidden style={{ width: size, height: size }} />}
     >
-    propStartIndex = 2
-  } else {
-    IconComponent = (LobeIcons as Record<string, unknown>)[baseKey] as
-      | React.ComponentType<Record<string, unknown>>
-      | undefined
-    propStartIndex = segments.length > 1 && /^[A-Z]/.test(segments[1]) ? 2 : 1
-  }
-
-  // Fallback if icon not found
-  if (
-    !IconComponent ||
-    (typeof IconComponent !== 'function' && typeof IconComponent !== 'object')
-  ) {
-    const firstLetter = trimmedName.charAt(0).toUpperCase()
-    return (
-      <div
-        className='bg-muted text-muted-foreground flex items-center justify-center rounded-full text-xs font-medium'
-        style={{ width: size, height: size }}
-      >
-        {firstLetter}
-      </div>
-    )
-  }
-
-  // Parse chained properties (e.g., "type={'platform'}", "shape='square'")
-  const props: Record<string, string | number | boolean> = {}
-
-  for (let i = propStartIndex; i < segments.length; i++) {
-    const seg = segments[i]
-    if (!seg) continue
-
-    const eqIdx = seg.indexOf('=')
-    if (eqIdx === -1) {
-      props[seg.trim()] = true
-      continue
-    }
-
-    const key = seg.slice(0, eqIdx).trim()
-    const valRaw = seg.slice(eqIdx + 1).trim()
-    props[key] = parseValue(valRaw)
-  }
-
-  // Set size if not explicitly specified in the string
-  if (props.size == null && size != null) {
-    props.size = size
-  }
-
-  return <IconComponent {...props} />
+      <RegistryIcon name={trimmedName} size={size} />
+    </Suspense>
+  )
 }
 
 // The selector uses the same installed icon registry as the renderer.
 export function getLobeIconNames(): string[] {
-  const names = LobeIcons.toc.flatMap((icon) =>
+  const names = toc.flatMap((icon) =>
     icon.param.hasColor ? [icon.id, `${icon.id}.Color`] : [icon.id]
   )
   return [...new Set([...names, ...Object.keys(CUSTOM_ICONS)])].sort()

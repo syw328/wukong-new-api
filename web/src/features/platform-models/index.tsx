@@ -7,7 +7,14 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react'
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { EmptyState } from '@/components/empty-state'
@@ -31,7 +38,6 @@ import { BILLING_LABELS, DEFAULT_FILTERS } from './constants'
 import { filterPlatformModels, sortMarketModels } from './helpers'
 import { MarketCard } from './market-card'
 import { MarketFilters } from './market-filters'
-import { ModelDetailsDialog } from './model-details-dialog'
 import {
   TYPE_LABELS,
   type MarketFiltersValue,
@@ -41,6 +47,12 @@ import {
 } from './types'
 
 import '@/styles/platform-market.css'
+
+const ModelDetailsDialog = lazy(() =>
+  import('./model-details-dialog').then(({ ModelDetailsDialog }) => ({
+    default: ModelDetailsDialog,
+  }))
+)
 
 const EMPTY_MODELS: PlatformModel[] = []
 const EMPTY_SUMMARIES: Record<string, ModelSummary> = {}
@@ -360,12 +372,16 @@ export function PlatformModelsPage(props: {
             </p>
           </section>
         </div>
-        <ModelDetailsDialog
-          model={selected}
-          summary={selected ? summaries[selected.id] : undefined}
-          onClose={() => setSelectedId('')}
-          routeKeys
-        />
+        {selected && (
+          <Suspense fallback={<LoadingState />}>
+            <ModelDetailsDialog
+              model={selected}
+              summary={summaries[selected.id]}
+              onClose={() => setSelectedId('')}
+              routeKeys
+            />
+          </Suspense>
+        )}
         <Footer />
       </main>
     </PublicLayout>
