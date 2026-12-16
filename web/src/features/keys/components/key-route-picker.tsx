@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, CircleHelp, X } from 'lucide-react'
 // Copyright (C) 2026 QuantumNous and contributors. AGPL-3.0-or-later.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -45,10 +45,12 @@ export function KeyRoutePicker(props: {
   // Families the user opened or folded by hand; the rest follow the search and the model in view.
   const [folds, setFolds] = useState<Record<string, boolean>>({})
   const catalog = usePlatformModels()
-  const models = (catalog.data || []).filter(
-    (model) =>
-      props.eligible.includes(model.id) || props.models.includes(model.id)
-  )
+  const chosenIds = new Set(props.models)
+  const visibleIds = new Set([...props.eligible, ...props.models])
+  const models = (catalog.data || [])
+    .filter((model) => visibleIds.has(model.id))
+    .sort((a, b) => (a.picker_order ?? Infinity) - (b.picker_order ?? Infinity))
+  const byId = new Map(models.map((model) => [model.id, model]))
   const filtered = filterPlatformModels(models, category, search)
   // "All models" reads as one short section per category, in the tabs' order; a category tab is one unnamed section.
   const sections = (
@@ -63,20 +65,12 @@ export function KeyRoutePicker(props: {
       ),
     }))
     .filter((section) => section.entries.length)
-  const activeName =
-    models.find((model) => model.id === props.activeModel)?.name ||
-    props.activeModel
+  const activeName = byId.get(props.activeModel)?.name || props.activeModel
   const custom = props.policy.mode === 'custom'
   const routes = useRoutingOptions(custom ? props.activeModel : '')
   const selected =
     props.policy.model_rules.find((rule) => rule.model === props.activeModel)
       ?.route_ids || []
-  function routeCount(id: string) {
-    return (
-      props.policy.model_rules.find((rule) => rule.model === id)?.route_ids
-        ?.length || 0
-    )
-  }
   function toggleModel(id: string, checked: boolean) {
     const next = checked
       ? [...new Set([...props.models, id])]
@@ -107,7 +101,7 @@ export function KeyRoutePicker(props: {
       >
         <Checkbox
           aria-label={t('Allow model {{name}}', { name: model.name })}
-          checked={props.models.includes(model.id)}
+          checked={chosenIds.has(model.id)}
           onCheckedChange={(checked) => toggleModel(model.id, checked)}
         />
         <Button
@@ -175,7 +169,7 @@ export function KeyRoutePicker(props: {
                 {section.entries.map((entry) => {
                   if (entry.kind === 'model') return modelRow(entry.model)
                   const chosen = entry.models.filter((model) =>
-                    props.models.includes(model.id)
+                    chosenIds.has(model.id)
                   ).length
                   const open =
                     folds[entry.id] ??
@@ -340,43 +334,57 @@ export function KeyRoutePicker(props: {
               {t('Select at least one model')}
             </p>
           )}
-          {props.models.map((id) => (
-            <div key={id} className='key-selected-row'>
-              <Button
-                type='button'
-                variant='ghost'
-                className='h-auto min-w-0 flex-1 items-start px-0 text-left whitespace-normal'
-                onClick={() => props.onActiveModel(id)}
-              >
-                <span>
-                  <strong className='block text-sm'>
-                    {models.find((model) => model.id === id)?.name || id}
-                  </strong>
-                  {custom && (
-                    <small data-missing={!routeCount(id) || undefined}>
-                      {t('{{count}} routes selected', {
-                        count: routeCount(id),
-                      })}
-                    </small>
+          {props.models.map((id) => {
+            const model = byId.get(id)
+            const count =
+              props.policy.model_rules.find((rule) => rule.model === id)
+                ?.route_ids?.length || 0
+            return (
+              <div key={id} className='key-selected-row'>
+                <Button
+                  type='button'
+                  variant='ghost'
+                  className='h-auto min-w-0 flex-1 justify-start gap-2 px-0 py-1 text-left whitespace-normal'
+                  onClick={() => props.onActiveModel(id)}
+                >
+                  {model ? (
+                    <MarketModelIcon model={model} />
+                  ) : (
+                    <span className='market-model-icon' aria-hidden>
+                      <CircleHelp />
+                    </span>
                   )}
-                </span>
-              </Button>
-              <Button
-                type='button'
-                variant='ghost'
-                size='sm'
-                aria-label={t('Remove model {{name}}', { name: id })}
-                onClick={() => toggleModel(id, false)}
-              >
-                ×
-              </Button>
-            </div>
-          ))}
+                  <span className='min-w-0 [overflow-wrap:anywhere]'>
+                    <strong className='block text-sm'>
+                      {model?.name || id}
+                    </strong>
+                    {custom && (
+                      <small
+                        className='text-muted-foreground block'
+                        data-missing={!count || undefined}
+                      >
+                        {t('{{count}} routes selected', { count })}
+                      </small>
+                    )}
+                  </span>
+                </Button>
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon-sm'
+                  aria-label={t('Remove model {{name}}', { name: id })}
+                  onClick={() => toggleModel(id, false)}
+                >
+                  <X aria-hidden />
+                </Button>
+              </div>
+            )
+          })}
         </aside>
       </div>
       {detail && (
         <ModelDetailsDialog
-          model={models.find((model) => model.id === detail)}
+          model={byId.get(detail)}
           onClose={() => setDetail('')}
         />
       )}

@@ -4,13 +4,16 @@ import { afterEach, expect, test, vi } from 'vitest'
 
 import type { PlatformModel } from '@/features/platform-models/types'
 
-import { newRoutingPolicy } from '../../lib/routing-policy'
+import { newRoutingPolicy, selectModelRoutes } from '../../lib/routing-policy'
 import { KeyRoutePicker } from '../key-route-picker'
 
 const mocks = vi.hoisted(() => ({ models: vi.fn(), routes: vi.fn() }))
 vi.mock('@/features/platform-models/api', () => ({
   usePlatformModels: mocks.models,
   useRoutingOptions: mocks.routes,
+}))
+vi.mock('@/lib/lobe-icon', () => ({
+  getLobeIcon: (name: string) => <svg data-testid={name} />,
 }))
 
 function model(
@@ -44,15 +47,18 @@ const onChange = vi.fn()
 function renderPicker(
   selected: string[] = [],
   active = '',
-  policy = newRoutingPolicy()
+  policy = newRoutingPolicy(),
+  data = catalog
 ) {
-  mocks.models.mockReturnValue({ data: catalog, isLoading: false })
+  mocks.models.mockReturnValue({ data, isLoading: false })
   mocks.routes.mockReturnValue({ data: undefined, isLoading: false })
   render(
     <KeyRoutePicker
       policy={policy}
       models={selected}
-      eligible={['gpt-a', 'gpt-b', 'solo', 'lone-claude', 'painter']}
+      eligible={data
+        .map((item) => item.id)
+        .filter((id) => id !== 'not-routable')}
       activeModel={active}
       onActiveModel={() => {}}
       onChange={onChange}
@@ -108,6 +114,43 @@ test('"All models" lists one section per category and a category tab drops the h
   expect(screen.queryByRole('heading', { level: 4 })).not.toBeInTheDocument()
   expect(list().getByText('PAINTER')).toBeInTheDocument()
   expect(list().queryByText('SOLO')).not.toBeInTheDocument()
+})
+
+test('all, category and search show newer models first while selected models retain order, logos and route counts', () => {
+  const older = {
+    ...model('gpt-6.1-sol', 'chat', gpt),
+    icon: 'OpenAI',
+    picker_order: 1,
+  }
+  const newer = {
+    ...model('gpt-6.3-astra', 'chat', gpt),
+    icon: 'OpenAI',
+    picker_order: 0,
+  }
+  const data = [older, newer]
+  const policy = selectModelRoutes(newRoutingPolicy(), older.id, ['b', 'a'])
+  renderPicker([older.id, newer.id, 'retired'], older.id, policy, data)
+  const names = () =>
+    list()
+      .getAllByRole('checkbox')
+      .map((node) => node.getAttribute('aria-label'))
+  const order = ['Allow model GPT-6.3-ASTRA', 'Allow model GPT-6.1-SOL']
+  expect(names()).toEqual(order)
+  fireEvent.click(screen.getByRole('button', { name: 'Language models' }))
+  expect(names()).toEqual(order)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'gpt' } })
+  expect(names()).toEqual(order)
+  expect(data).toEqual([older, newer])
+
+  const selected = within(screen.getByLabelText('Selected models'))
+  expect(selected.getAllByTestId('OpenAI')).toHaveLength(2)
+  expect(selected.getAllByRole('button')[0]).toHaveTextContent(
+    'GPT-6.1-SOL2 routes selected'
+  )
+  fireEvent.click(
+    selected.getByRole('button', { name: 'Remove model retired' })
+  )
+  expect(onChange).toHaveBeenCalledWith(policy, [older.id, newer.id])
 })
 
 test('a route card toggles as a whole and drops a SKU that only repeats the model name', () => {

@@ -29,6 +29,7 @@ export type PlatformModel = {
   category?: 'tool'
   // The hall's fold: one brand (GPT, Claude …) or one model sold through several routes (Seedance 2.5).
   family?: { id: string; title: string }
+  picker_order?: number
   client_apps?: string[]
   protocol?: string
   icon?: string
