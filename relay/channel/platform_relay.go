@@ -12,6 +12,7 @@ import (
 
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/common"
+	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 )
@@ -82,14 +83,14 @@ func loadPlatformRelayConfig() *platformRelayConfig {
 	return platformRelayCfg
 }
 
-func (cfg *platformRelayConfig) appliesTo(info *common.RelayInfo) bool {
-	if cfg == nil || info == nil {
+func (cfg *platformRelayConfig) appliesTo(channelID int) bool {
+	if cfg == nil {
 		return false
 	}
 	if len(cfg.channelIds) == 0 {
 		return true
 	}
-	_, ok := cfg.channelIds[info.ChannelId]
+	_, ok := cfg.channelIds[channelID]
 	return ok
 }
 
@@ -124,7 +125,21 @@ func platformProviderUserId(cfg *platformRelayConfig, userId int) string {
 // PlatformRelayChannel reports whether this request goes to the platform through the
 // wallet relay, i.e. the channels that receive the relay identity headers.
 func PlatformRelayChannel(info *common.RelayInfo) bool {
-	return loadPlatformRelayConfig().appliesTo(info)
+	return info != nil && loadPlatformRelayConfig().appliesTo(info.GetChannelID())
+}
+
+// PlatformChatPrechargeTokens limits only the portal's output estimate. The platform
+// funds generation, but finite portal keys still need their full atomic quota check.
+// At preflight the distributor has selected the channel, before InitChannelMeta.
+func PlatformChatPrechargeTokens(info *common.RelayInfo, channelID, requested int) int {
+	if requested <= 1024 || !info.TokenUnlimited || info.IsChannelTest || channelID <= 0 {
+		return requested
+	}
+	chat := info.RelayFormat == types.RelayFormatOpenAI && info.RelayMode == relayconstant.RelayModeChatCompletions
+	if (chat || info.RelayFormat == types.RelayFormatClaude || info.RelayFormat == types.RelayFormatOpenAIResponses) && loadPlatformRelayConfig().appliesTo(channelID) {
+		return 1024
+	}
+	return requested
 }
 
 // Relay identity is server-owned. Client header passthrough and channel overrides
@@ -134,7 +149,7 @@ func injectPlatformRelayHeaders(headers map[string]string, info *common.RelayInf
 	if info == nil || info.IsChannelTest {
 		return nil
 	}
-	if !cfg.appliesTo(info) {
+	if !cfg.appliesTo(info.GetChannelID()) {
 		return service.CheckKeyRoutingTarget(info.UserId, info.TokenId, false)
 	}
 	for name := range headers {
