@@ -436,6 +436,10 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 	}
 	cacheGetChannel, err := model.CacheGetChannel(channelId)
 	if err != nil {
+		if platform == "platform-media" {
+			// Missing local channel configuration cannot establish a generation failure.
+			return fmt.Errorf("CacheGetChannel failed: %w", err)
+		}
 		// Collect DB primary key IDs for bulk update (taskIds are upstream IDs, not task_id column values)
 		var failedIDs []int64
 		for _, upstreamID := range taskIds {
@@ -461,13 +465,10 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 	}
 	adaptors := make([]TaskPollingAdaptor, workers)
 	for worker := range workers {
-		adaptor := GetTaskAdaptorFunc(platform)
+		adaptor := newPollingAdaptor(platform, cacheGetChannel)
 		if adaptor == nil {
 			return fmt.Errorf("video adaptor not found")
 		}
-		adaptor.Init(&relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
-			ChannelBaseUrl: cacheGetChannel.GetBaseURL(), ApiKey: cacheGetChannel.Key,
-		}})
 		adaptors[worker] = adaptor
 	}
 	jobs := make(chan int, len(taskIds))
@@ -505,21 +506,53 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 	return nil
 }
 
+func newPollingAdaptor(platform constant.TaskPlatform, ch *model.Channel) TaskPollingAdaptor {
+	adaptor := GetTaskAdaptorFunc(platform)
+	if adaptor != nil {
+		adaptor.Init(&relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelBaseUrl: ch.GetBaseURL(), ApiKey: ch.Key,
+		}})
+	}
+	return adaptor
+}
+
 func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *model.Channel, taskId string, taskM map[string]*model.Task) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	baseURL := constant.GetChannelBaseURL(ch.Type)
-	if ch.GetBaseURL() != "" {
-		baseURL = ch.GetBaseURL()
-	}
-	proxy := ch.GetSetting().Proxy
-
 	task := taskM[taskId]
 	if task == nil {
 		logger.LogError(ctx, fmt.Sprintf("Task %s not found in taskM", taskId))
 		return fmt.Errorf("task %s not found", taskId)
 	}
+	if task.Platform == "platform-media" {
+		key := mediaKey(task)
+		read := &mediaRead{done: make(chan struct{}), changed: true}
+		if current, busy := mediaReads.LoadOrStore(key, read); busy {
+			// An in-flight client read already checks this task. Its cooldown
+			// must never suppress a scheduled recovery after a timeout.
+			select {
+			case <-current.(*mediaRead).done:
+				if !mediaReads.CompareAndSwap(key, current, read) {
+					return nil
+				}
+			default:
+				return nil
+			}
+		}
+		defer mediaReads.CompareAndDelete(key, read)
+		defer close(read.done)
+	}
+	return pollSingleTask(ctx, adaptor, ch, task)
+}
+
+func pollSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *model.Channel, task *model.Task) error {
+	taskId := task.GetUpstreamTaskID()
+	baseURL := ch.GetBaseURL()
+	if baseURL == "" {
+		baseURL = constant.GetChannelBaseURL(ch.Type)
+	}
+	proxy := ch.GetSetting().Proxy
 	key := ch.Key
 
 	privateData := task.PrivateData

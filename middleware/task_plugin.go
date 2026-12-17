@@ -1191,6 +1191,9 @@ func renderTaskPluginQuery(
 			abortTaskPluginRouteError(c, http.StatusNotFound)
 			return
 		}
+		if len(taskIDs) == 1 {
+			task = service.RefreshPlatformMediaTask(c.Request.Context(), task)
+		}
 		view, viewErr := service.BuildTaskPluginView(task)
 		if viewErr != nil {
 			abortTaskPluginRouteError(c, http.StatusInternalServerError)

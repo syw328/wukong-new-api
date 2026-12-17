@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -51,6 +52,7 @@ const imageCompatibilityCatalog = `[
  {"id":"gemini-3.1-flash-image-preview-guan","type":"image","available":true,"parameters":[{"name":"images","max":8}]},
  {"id":"doubao-seedream-5-0-260128","type":"image","available":true,"parameters":[{"name":"size","options":[{"value":"2K","is_default":true},{"value":"3K"},{"value":"4K"}]},{"name":"aspect_ratio","options":[{"value":"auto","is_default":true},{"value":"1:1"},{"value":"3:2"}]},{"name":"web_search"}]},
  {"id":"doubao-seedream-5-5-261028","type":"image","available":true,"parameters":[{"name":"size","options":[{"value":"2K","is_default":true},{"value":"1.5K"},{"value":"1K"}]},{"name":"aspect_ratio","options":[{"value":"auto","is_default":true},{"value":"1:1"}]},{"name":"images","max":10}]},
+ {"id":"audio-fixture","type":"audio","available":true,"parameters":[]},
  {"id":"kling-v3-video","type":"video","available":true,"parameters":[{"name":"duration","options":[{"value":5,"is_default":true}]}]}
 ]`
 
@@ -58,6 +60,8 @@ type platformImageTest struct {
 	server         *httptest.Server
 	engine         *gin.Engine
 	mu             sync.Mutex
+	statusReads    int
+	modality       string
 	submissions    int
 	quotes         int
 	uploads        int
@@ -165,6 +169,8 @@ func newPlatformImageTest(t *testing.T) *platformImageTest {
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(fixture.png)
 		case request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/v1/media/generations/"):
+			fixture.statusReads++
+			assert.Equal(t, "1", request.Header.Get("X-Platform-Media-Watch"))
 			id := strings.TrimPrefix(request.URL.Path, "/v1/media/generations/")
 			status, charge := "completed", .12
 			if fixture.awaitingReview {
@@ -174,7 +180,11 @@ func newPlatformImageTest(t *testing.T) *platformImageTest {
 			if fixture.fail {
 				status, charge = "failed", 0
 			}
-			_, _ = fmt.Fprintf(w, `{"id":%q,"status":%q,"modality":"image","billing":{"state":"settled","charged":%v}}`, id, status, charge)
+			kind := fixture.modality
+			if kind == "" {
+				kind = "image"
+			}
+			_, _ = fmt.Fprintf(w, `{"id":%q,"status":%q,"modality":%q,"billing":{"state":"settled","charged":%v}}`, id, status, kind, charge)
 		default:
 			http.NotFound(w, request)
 		}
@@ -255,7 +265,6 @@ func newPlatformImageTest(t *testing.T) *platformImageTest {
 			if fixture.cancelRead != nil {
 				fixture.cancelRead()
 			}
-			service.RunTaskPollingOnce(c.Request.Context(), nil)
 		}
 		c.Next()
 	})
@@ -592,9 +601,13 @@ func TestPlatformMediaTaskReturnsSettledCharge(t *testing.T) {
 	t.Run("successful task reports exact charge on repeated reads", func(t *testing.T) {
 		id := readTask(t, call(http.MethodPost, endpoint, "imagesalice", "fixture-native-success", body), "processing", "pending", nil)
 		assert.NotContains(t, fixture.requests["gpt-image-2"], "notify_url", "a request without a callback reaches the platform unchanged")
+		denied := call(http.MethodGet, endpoint+"/"+id, "imagesbob", "", "")
+		assert.Equal(t, http.StatusNotFound, denied.Code)
+		assert.Zero(t, fixture.statusReads)
 		for range 2 {
 			assert.Equal(t, id, readTask(t, call(http.MethodGet, endpoint+"/"+id, "imagesalice", "", ""), "completed", "settled", .12))
 		}
+		assert.Equal(t, 1, fixture.statusReads, "the first authorized read settles the task, subsequent ones read locally")
 		other := call(http.MethodGet, endpoint+"/"+id, "imagesbob", "", "")
 		assert.Equal(t, http.StatusNotFound, other.Code, other.Body.String())
 		assert.NotContains(t, other.Body.String(), `"charged"`)
@@ -610,6 +623,48 @@ func TestPlatformMediaTaskReturnsSettledCharge(t *testing.T) {
 	var user model.User
 	require.NoError(t, model.DB.First(&user, 7).Error)
 	assert.Equal(t, 60_000, user.UsedQuota)
+}
+
+func TestPlatformMediaFirstReadWithoutBackgroundPoll(t *testing.T) {
+	fixture := newPlatformImageTest(t)
+	const endpoint = "/v1/media/generations"
+	for i, tc := range []struct{ model, modality, path, want string }{
+		{"kling-v3-video", "video", "/v1/tasks/%s", `"status":"SUCCESS"`},
+		{"audio-fixture", "audio", "/v1/tasks/%s/artifacts", `"type":"audio"`},
+		{"gpt-image-2", "image", "/v1/tasks/%s/artifacts/result/content", "PNG"},
+		{"kling-v3-video", "video", endpoint + "/%s", `"status":"completed"`},
+		{"audio-fixture", "audio", endpoint, `"status":"completed"`},
+	} {
+		fixture.modality = tc.modality
+		body := fmt.Sprintf(`{"model":%q,"prompt":"test","authorization_max":0.4,"authorization_token":"signed-fixture-quote","confirmed_price_book_id":"fixture-book"}`, tc.model)
+		call := func(method, path string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(method, path, nil)
+			if method == http.MethodPost {
+				req = httptest.NewRequest(method, path, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Idempotency-Key", fmt.Sprintf("watch-fixture-%d", i))
+			}
+			req.Header.Set("Authorization", "Bearer imagesalice")
+			res := httptest.NewRecorder()
+			fixture.engine.ServeHTTP(res, req)
+			require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+			return res
+		}
+		var task struct {
+			ID string `json:"id"`
+		}
+		require.NoError(t, common.Unmarshal(call(http.MethodPost, endpoint).Body.Bytes(), &task))
+		require.NotEmpty(t, task.ID)
+		var response *httptest.ResponseRecorder
+		if tc.path == endpoint {
+			response = call(http.MethodPost, endpoint)
+		} else {
+			response = call(http.MethodGet, fmt.Sprintf(tc.path, task.ID))
+		}
+		assert.Contains(t, response.Body.String(), tc.want)
+		assert.Equal(t, i+1, fixture.statusReads)
+		assert.Equal(t, i+1, fixture.submissions)
+	}
 }
 
 func TestPlatformImagesCompatibilityCountsOnePublicRequestForRateLimits(t *testing.T) {
@@ -741,7 +796,12 @@ func TestPortalMediaReceiptRecovery(t *testing.T) {
 	assert.Equal(t, "unknown", replay["status"])
 	assert.Equal(t, prefix+endpoint+"/"+id, replay["task_url"])
 	fixture.awaitingReview = false
-	_, done := call("GET", endpoint+"/"+id, "", true)
+	var done map[string]any
+	// No background sweep runs. A fresh result must become visible on the next client poll.
+	require.Eventually(t, func() bool {
+		_, done = call("GET", endpoint+"/"+id, "", true)
+		return done["status"] == "completed"
+	}, 3*time.Second, 200*time.Millisecond)
 	assert.Equal(t, "completed", done["status"])
 	assert.Equal(t, 0.12, done["billing"].(map[string]any)["charged"])
 	artifactsPath := "/v1/tasks/" + id + "/artifacts"

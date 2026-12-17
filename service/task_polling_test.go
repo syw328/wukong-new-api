@@ -1051,6 +1051,87 @@ func TestPlatformMediaPollingSlowTaskDoesNotBlockTheSameChannel(t *testing.T) {
 	assert.Equal(t, 9, adaptor.fetchCount())
 }
 
+func TestPlatformMediaPollingSharesOneReadWithViewers(t *testing.T) {
+	truncate(t)
+	const channelID = 652
+	seedTaskPollingChannel(t, channelID, false)
+	task := seedPollingTask(t, channelID, "task_watched", "act_watched")
+	adaptor := &taskPollingFetchAdaptor{status: model.TaskStatusSuccess, blockTaskID: task.GetUpstreamTaskID(),
+		blockStarted: make(chan struct{}), releaseBlock: make(chan struct{})}
+	previous := GetTaskAdaptorFunc
+	GetTaskAdaptorFunc = func(constant.TaskPlatform) TaskPollingAdaptor { return adaptor }
+	t.Cleanup(func() { GetTaskAdaptorFunc = previous })
+	assert.Same(t, task, RefreshPlatformMediaTask(t.Context(), task), "non-platform plugins keep their own schedule")
+	task.Platform = "platform-media"
+	require.NoError(t, model.DB.Save(task).Error)
+	key := mediaKey(task)
+	t.Cleanup(func() { mediaReads.Delete(key) })
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.Same(t, task, RefreshPlatformMediaTask(ctx, task))
+	incomplete := *task
+	incomplete.PrivateData.UpstreamTaskID = ""
+	assert.Same(t, &incomplete, RefreshPlatformMediaTask(t.Context(), &incomplete))
+	var once sync.Once
+	release := func() { once.Do(func() { close(adaptor.releaseBlock) }) }
+	defer release()
+	const viewers = 12
+	results := make(chan *model.Task, viewers)
+	for range viewers {
+		go func() { results <- RefreshPlatformMediaTask(t.Context(), task) }()
+	}
+	select {
+	case <-adaptor.blockStarted:
+	case <-time.After(time.Second):
+		t.Fatal("viewer did not request current platform state")
+	}
+	// Background sweep overlaps the first client poll.
+	id := task.GetUpstreamTaskID()
+	ch, err := model.GetChannelById(channelID, true)
+	require.NoError(t, err)
+	background := &taskPollingFetchAdaptor{}
+	stale := *task
+	require.NoError(t, updateVideoSingleTask(t.Context(), background, ch, id, map[string]*model.Task{id: &stale}))
+	assert.Zero(t, background.fetchCount())
+	release()
+	for range viewers {
+		result := <-results
+		assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), result.Status)
+		assert.Equal(t, task.ID, result.ID)
+	}
+	assert.Equal(t, 1, adaptor.fetchCount())
+	assert.Equal(t, model.TaskStatus(model.TaskStatusInProgress), task.Status, "never mutate the caller's snapshot")
+}
+
+func TestPlatformMediaPollingOnlyReturnsSavedResults(t *testing.T) {
+	truncate(t)
+	const channelID = 653
+	seedTaskPollingChannel(t, channelID, true)
+	task := seedPollingTask(t, channelID, "task_authoritative", "act_authoritative")
+	task.Platform = "platform-media"
+	require.NoError(t, model.DB.Save(task).Error)
+	adaptor := &taskPollingFetchAdaptor{status: model.TaskStatusSuccess}
+	previous := GetTaskAdaptorFunc
+	GetTaskAdaptorFunc = func(constant.TaskPlatform) TaskPollingAdaptor { return adaptor }
+	t.Cleanup(func() { GetTaskAdaptorFunc = previous; mediaReads.Delete(mediaKey(task)) })
+	// Another worker advanced this row since the viewer loaded it. The
+	// success returned to this stale observer cannot win a conditional write.
+	require.NoError(t, model.DB.Model(task).UpdateColumn("status", model.TaskStatusQueued).Error)
+	task.Status = model.TaskStatusInProgress
+	fresh := RefreshPlatformMediaTask(t.Context(), task)
+	require.Equal(t, model.TaskStatus(model.TaskStatusQueued), fresh.Status)
+	assert.Equal(t, 1, adaptor.fetchCount())
+	// Scheduled recovery must still run during the short viewer cooldown.
+	ch, err := model.GetChannelById(channelID, true)
+	require.NoError(t, err)
+	id := task.GetUpstreamTaskID()
+	require.NoError(t, updateVideoSingleTask(t.Context(), adaptor, ch, id, map[string]*model.Task{id: fresh}))
+	assert.Equal(t, 2, adaptor.fetchCount())
+	var saved model.Task
+	require.NoError(t, model.DB.First(&saved, task.ID).Error)
+	assert.Equal(t, model.TaskStatus(model.TaskStatusSuccess), saved.Status)
+}
+
 func TestPlatformMediaPollingOutageDoesNotInventFailureOrRefund(t *testing.T) {
 	truncate(t)
 	const userID, channelID, quota = 461, 461, 2500
@@ -1067,6 +1148,8 @@ func TestPlatformMediaPollingOutageDoesNotInventFailureOrRefund(t *testing.T) {
 		require.NoError(t, updateVideoSingleTask(t.Context(), &scriptedPollingAdaptor{statusCode: code}, channel,
 			task.GetUpstreamTaskID(), map[string]*model.Task{task.GetUpstreamTaskID(): task}))
 	}
+	id := task.GetUpstreamTaskID()
+	require.Error(t, updateVideoTasks(t.Context(), task.Platform, channelID+1, []string{id}, map[string]*model.Task{id: task}))
 	sweepTimedOutTasks(t.Context())
 	var stored model.Task
 	require.NoError(t, model.DB.First(&stored, task.ID).Error)
@@ -1144,6 +1227,8 @@ func TestPlatformMediaPollingDatabaseMatrix(t *testing.T) {
 			t.Run("durable terminal recovery", TestTaskPollingRecoversCommittedTerminalWithoutRepeatingGeneration)
 			t.Run("external log recovery", TestTaskSettlementExternalLogFailureDoesNotRepeatWalletChanges)
 			t.Run("slow task isolation", TestPlatformMediaPollingSlowTaskDoesNotBlockTheSameChannel)
+			t.Run("shared viewer reads", TestPlatformMediaPollingSharesOneReadWithViewers)
+			t.Run("viewer read loses to newer state", TestPlatformMediaPollingOnlyReturnsSavedResults)
 			t.Run("outage preserves authoritative billing", TestPlatformMediaPollingOutageDoesNotInventFailureOrRefund)
 			t.Run("concurrent stale results refund once", TestUpdateSunoTasksStalePollsRefundExactlyOnce)
 		})

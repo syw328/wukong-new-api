@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -118,6 +119,11 @@ func PlatformMediaIdempotency() gin.HandlerFunc {
 			if data["request_fingerprint"] != fingerprint {
 				c.AbortWithStatusJSON(409, gin.H{"error": gin.H{"code": "idempotency_conflict", "message": "This key belongs to a different request"}})
 				return
+			}
+			if refreshed := service.RefreshPlatformMediaTask(c.Request.Context(), previous); refreshed != previous {
+				previous = refreshed
+				data = nil
+				_ = previous.GetData(&data)
 			}
 			status := "processing"
 			if data["status"] == "unknown" {

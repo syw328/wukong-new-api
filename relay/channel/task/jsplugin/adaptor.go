@@ -635,6 +635,9 @@ func (a *TaskAdaptor) doFetchDescriptor(requestCtx context.Context, baseURL, pro
 	if err := channel.ApplyPlatformMediaIdentity(a.plugin.Meta.Key, baseURL, descriptor.URL, userID, descriptor.Headers); err != nil {
 		return nil, err
 	}
+	if a.plugin.Meta.Key == "platform-media" && service.PlatformMediaWatched(requestCtx) {
+		descriptor.Headers["X-Platform-Media-Watch"] = "1"
+	}
 
 	var requestBody io.Reader
 	if descriptor.Body != nil {
