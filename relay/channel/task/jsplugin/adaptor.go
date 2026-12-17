@@ -1080,6 +1080,7 @@ func (a *TaskAdaptor) BuildContentRequest(task *model.Task, artifactKey string, 
 		Headers:        descriptor.Headers,
 		Body:           body,
 		Credentialless: descriptor.Credentialless,
+		ClientRedirect: a.plugin.Meta.Key == "platform-media",
 	}, nil
 }
 

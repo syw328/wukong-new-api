@@ -111,6 +111,9 @@ type TaskContentRequest struct {
 	Headers        map[string]string
 	Body           []byte
 	Credentialless bool
+	// ClientRedirect: the platform may answer with a short-lived signed storage link; hand that
+	// redirect to the caller instead of fetching the bytes through this server.
+	ClientRedirect bool
 }
 
 type TaskContentRequestProvider interface {

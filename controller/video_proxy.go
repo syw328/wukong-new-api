@@ -254,8 +254,14 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 	for name, value := range clientHeaders {
 		req.Header.Set(name, value)
 	}
+	if descriptor.ClientRedirect {
+		// The platform redirects only clients known to follow it without carrying Authorization along.
+		if userAgent := service.PlatformClientUserAgent(c.Request.UserAgent()); userAgent != "" {
+			req.Header.Set(service.PlatformClientUserAgentHeader, userAgent)
+		}
+	}
 
-	client = taskMediaRedirectClient(client, proxy, c, clientHeaders, descriptor.Credentialless)
+	client = taskMediaRedirectClient(client, proxy, c, clientHeaders, descriptor.Credentialless, descriptor.ClientRedirect)
 	clientWithoutBodyTimeout := *client
 	clientWithoutBodyTimeout.Timeout = 0
 	resp, err := doTaskMediaRequest(&clientWithoutBodyTimeout, req, taskMediaResponseHeaderTimeout)
@@ -279,6 +285,19 @@ func proxyTaskMedia(c *gin.Context, task *model.Task, descriptor *relaychannel.T
 		}
 	}
 	defer resp.Body.Close()
+
+	// A cross-origin redirect stopped by taskMediaRedirectClient (already URL-checked) goes to the caller.
+	if descriptor.ClientRedirect && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		if location, locationErr := resp.Location(); locationErr == nil {
+			c.Header("Location", location.String())
+			c.Header("Cache-Control", "private, no-store")
+			c.Header("Referrer-Policy", "no-referrer")
+			c.Header("X-Content-Type-Options", "nosniff")
+			c.Status(resp.StatusCode)
+			c.Writer.WriteHeaderNow()
+			return nil
+		}
+	}
 
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusPartialContent, http.StatusNotModified, http.StatusRequestedRangeNotSatisfiable:
@@ -407,7 +426,7 @@ func applyTaskMediaRequestHeaders(destination http.Header, headers map[string]st
 	return nil
 }
 
-func taskMediaRedirectClient(base *http.Client, proxy string, c *gin.Context, clientHeaders map[string]string, credentialless bool) *http.Client {
+func taskMediaRedirectClient(base *http.Client, proxy string, c *gin.Context, clientHeaders map[string]string, credentialless, handOff bool) *http.Client {
 	cloned := *base
 	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
@@ -424,6 +443,9 @@ func taskMediaRedirectClient(base *http.Client, proxy string, c *gin.Context, cl
 			return fmt.Errorf("%w: proxy loop", errTaskMediaRequestRejected)
 		}
 		if len(via) > 0 && !sameTaskMediaOrigin(via[len(via)-1].URL, req.URL) {
+			if handOff {
+				return http.ErrUseLastResponse
+			}
 			if !credentialless {
 				return fmt.Errorf("%w: credentialed cross-origin redirect", errTaskMediaRequestRejected)
 			}

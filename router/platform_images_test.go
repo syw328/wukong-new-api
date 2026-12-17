@@ -166,6 +166,8 @@ func newPlatformImageTest(t *testing.T) *platformImageTest {
 			assert.Equal(t, "fixture-book", input["confirmed_price_book_id"])
 			_, _ = fmt.Fprintf(w, `{"id":"act_%d","status":"processing","modality":"image","billing":{"state":"pending"}}`, fixture.submissions)
 		case strings.HasSuffix(request.URL.Path, "/content"):
+			// The compatibility bridge reads the bytes itself, so it never offers the platform a redirect-following client.
+			assert.Empty(t, request.Header.Get("X-Platform-Client-User-Agent"))
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(fixture.png)
 		case request.Method == http.MethodGet && strings.HasPrefix(request.URL.Path, "/v1/media/generations/"):
@@ -338,6 +340,7 @@ func (fixture *platformImageTest) edit(t *testing.T, key, token, prompt string, 
 	require.NoError(t, form.Close())
 	request := httptest.NewRequest(http.MethodPost, "/v1/images/edits", &body)
 	request.Header.Set("Content-Type", form.FormDataContentType())
+	request.Header.Set("User-Agent", "python-requests/2.32.3")
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Idempotency-Key", key)
 	response := httptest.NewRecorder()

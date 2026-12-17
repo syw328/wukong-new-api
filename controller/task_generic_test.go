@@ -551,6 +551,44 @@ func TestProxyTaskMediaAllowsOnlyCredentiallessCrossOriginRedirect(t *testing.T)
 	assert.Empty(t, destinationRange)
 }
 
+func TestProxyTaskMediaHandsPlatformStorageRedirectToClient(t *testing.T) {
+	task := setupGenericTaskTest(t)
+	destinationHits := 0
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		destinationHits++
+		_, _ = w.Write([]byte("bytes"))
+	}))
+	defer destination.Close()
+	var relayedAgent, receivedRange string
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		relayedAgent = r.Header.Get(service.PlatformClientUserAgentHeader)
+		receivedRange = r.Header.Get("Range")
+		w.Header().Set("Cache-Control", "private, no-store")
+		http.Redirect(w, r, destination.URL+"/results/a.mp4?signature=x", http.StatusFound)
+	}))
+	defer source.Close()
+	allowPrivateTaskMediaTest(t)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/content", nil)
+	c.Request.Header.Set("User-Agent", "python-requests/2.32.3")
+	c.Request.Header.Set("Range", "bytes=0-3")
+
+	err := proxyTaskMedia(c, task, &relaychannel.TaskContentRequest{
+		URL: source.URL, Method: http.MethodGet, ClientRedirect: true,
+		Headers: map[string]string{"Authorization": "Bearer platform-secret"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusFound, recorder.Code)
+	assert.Equal(t, destination.URL+"/results/a.mp4?signature=x", recorder.Header().Get("Location"))
+	assert.Equal(t, "private, no-store", recorder.Header().Get("Cache-Control"))
+	assert.Empty(t, recorder.Body.String())
+	assert.Zero(t, destinationHits)
+	assert.Equal(t, "python-requests/2.32.3", relayedAgent)
+	assert.Equal(t, "bytes=0-3", receivedRange)
+}
+
 func TestTaskMediaRequestHeaderPolicy(t *testing.T) {
 	header := http.Header{}
 	require.NoError(t, applyTaskMediaRequestHeaders(header, map[string]string{

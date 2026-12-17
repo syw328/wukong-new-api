@@ -314,6 +314,10 @@ func (bridge platformImageBridge) call(method, path string, body any, key, finge
 		request.Header.Del(name)
 	}
 	request.Header.Set("Content-Type", "application/json")
+	if strings.HasSuffix(path, "/content") {
+		// The bridge reads the image itself, so the platform must not hand it a storage redirect.
+		request.Header.Del("User-Agent")
+	}
 	if key != "" {
 		request.Header.Set("Idempotency-Key", key)
 	}
