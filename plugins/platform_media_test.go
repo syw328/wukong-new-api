@@ -88,6 +88,10 @@ func TestPlatformMediaNativeProtocol(t *testing.T) {
 		assert.Equal(t, "SUCCESS", parsed["status"])
 		assert.Equal(t, "fingerprint", decode(parsed["state"])["request_fingerprint"])
 		assert.Equal(t, 0.12, invoke("extractUsageOnComplete", queryCtx, parsed, completed)["platform_credits"])
+		completed["billing"] = map[string]any{"state": "settled", "charged": 0.75}
+		parsed = invoke("parseTaskResult", queryCtx, completed)
+		assert.Equal(t, 0.75, invoke("extractUsageOnComplete", queryCtx, parsed, completed)["platform_credits"])
+		assert.Equal(t, 0.75, invoke("extractUsageOnSubmit", ctx, completed)["platform_credits"])
 		content := invoke("buildContentRequest", map[string]any{"baseUrl": "https://platform.test", "apiKey": "test-only-key", "authHeader": "test-only-key", "upstreamTaskId": "act_1", "artifactKey": "result"})
 		assert.Equal(t, "https://platform.test/v1/media/generations/act_1/content", content["url"])
 		assert.Equal(t, "Bearer test-only-key", decode(content["headers"])["Authorization"])

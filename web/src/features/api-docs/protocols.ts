@@ -147,7 +147,7 @@ export function protocolGuides(
       id: 'media',
       title: 'Images, video, audio and tools',
       summary:
-        'Request a quote, confirm its spending limit, create a task, then poll and download its artifacts. The examples include every step.',
+        'Request a quote, create the task, then poll and download the results. Charges depend on actual usage.',
       endpoints: [
         ['POST', `${base}/media/quotes`, 'Request a quote'],
         [

@@ -742,7 +742,7 @@ export function ModelPrices(props: { model: string; routeKeys?: boolean }) {
       {data.liveQuote && (
         <p className='text-muted-foreground rounded-xl border p-6 text-sm'>
           {t(
-            'Video HD is priced per video by duration, target resolution, frame rate and mode. Request /v1/media/quotes with your video to get the exact amount before creating the task; the final charge never exceeds that quote.'
+            'Video HD pricing depends on duration, resolution, frame rate and mode. Use /v1/media/quotes for an estimate. Charges depend on actual usage.'
           )}
         </p>
       )}

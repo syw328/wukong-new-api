@@ -204,7 +204,7 @@ export function requestFields(model: PlatformModel): Row[] {
     [
       'authorization_max',
       'number',
-      'Creation only. Confirm the quote maximum in credits before submitting.',
+      'Creation only. Copy the estimated hold from the quote. The final charge may be higher.',
     ],
     [
       'confirmed_price_book_id',

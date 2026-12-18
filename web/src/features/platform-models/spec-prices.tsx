@@ -170,7 +170,7 @@ export function SpecPriceTable(props: { prices: SpecPrices; type: ModelType }) {
       {rates.some((rate) => rate.min !== rate.max) && (
         <p className='spec-prices-note'>
           {t(
-            'A range means the route has several upstream channels; the quote before each task gives the exact price.'
+            'A range covers multiple channels. The final charge depends on the channel used and actual usage.'
           )}
         </p>
       )}

@@ -175,7 +175,7 @@ export function ProtocolReference(props: {
               </h3>
               <p className='text-muted-foreground mt-2 text-sm leading-6'>
                 {t(
-                  'Request a quote, confirm its spending limit, create a task, then poll and download its artifacts. The examples include every step.'
+                  'Request a quote, create the task, then poll and download the results. Charges depend on actual usage.'
                 )}
               </p>
             </div>

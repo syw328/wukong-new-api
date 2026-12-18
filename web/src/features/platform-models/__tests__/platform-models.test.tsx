@@ -177,7 +177,7 @@ it('explains the per-video quote instead of an empty price list for video HD', (
     refetch: vi.fn(),
   })
   render(<ModelPrices model='tool-video-enhance' />)
-  expect(screen.getByText(/priced per video/)).toBeTruthy()
+  expect(screen.getByText(/Video HD pricing depends on duration/)).toBeTruthy()
   expect(
     screen.queryByText('No published route prices are available.')
   ).toBeNull()

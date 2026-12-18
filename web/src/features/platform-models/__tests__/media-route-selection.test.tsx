@@ -96,6 +96,7 @@ it('selecting a named route changes both complete request examples and the publi
   expect(python.textContent).toContain('"route_id": "94ab67158fe5abd515c6b792"')
   expect(python.textContent).toContain('"resolution": "480p"')
   expect(python.textContent).toContain('/v1/media/quotes')
+  expect(python.textContent).not.toContain('MAX_CREDITS')
   expect(python.textContent).toContain('/v1/media/generations')
   const row = screen.getByText('params.resolution').closest('tr')
   if (!row) throw new Error('Missing resolution row')
@@ -107,6 +108,7 @@ it('selecting a named route changes both complete request examples and the publi
     'authorization_token, authorization_max, confirmed_price_book_id'
   )
   expect(curl.textContent).toContain('Idempotency-Key:')
+  expect(curl.textContent).not.toContain('MAX_CREDITS')
   expect(curl.textContent).not.toContain('_provider_model')
 })
 
