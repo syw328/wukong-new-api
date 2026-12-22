@@ -66,8 +66,7 @@ export function KeyRoutePicker(props: {
     }))
     .filter((section) => section.entries.length)
   const activeName = byId.get(props.activeModel)?.name || props.activeModel
-  const custom = props.policy.mode === 'custom'
-  const routes = useRoutingOptions(custom ? props.activeModel : '')
+  const routes = useRoutingOptions(props.activeModel)
   const selected =
     props.policy.model_rules.find((rule) => rule.model === props.activeModel)
       ?.route_ids || []
@@ -108,9 +107,7 @@ export function KeyRoutePicker(props: {
           type='button'
           variant='ghost'
           className='h-auto min-w-0 flex-1 justify-start px-1 py-2 text-left'
-          onClick={() =>
-            custom ? props.onActiveModel(model.id) : setDetail(model.id)
-          }
+          onClick={() => props.onActiveModel(model.id)}
         >
           <MarketModelIcon model={model} />
           <span className='min-w-0'>
@@ -224,106 +221,103 @@ export function KeyRoutePicker(props: {
             )}
           </div>
         </section>
-        {custom && (
-          <section className='key-route-list' aria-label={t('Choose routes')}>
-            {!props.activeModel ? (
-              <EmptyState title={t('Choose a model to see its routes')} />
-            ) : (
-              <>
-                <div className='flex flex-wrap items-center justify-between gap-2'>
-                  <div>
-                    <h3 className='font-semibold'>{activeName}</h3>
-                    <Button
-                      size='sm'
-                      variant='link'
-                      type='button'
-                      onClick={() => setDetail(props.activeModel)}
-                    >
-                      {t('Model details')}
-                    </Button>
-                  </div>
-                  <div className='flex gap-2'>
-                    <Button
-                      size='sm'
-                      type='button'
-                      variant='outline'
-                      disabled={!routes.data}
-                      onClick={() =>
-                        setRoutes(
-                          (routes.data?.routes || [])
-                            .filter((route) => route.available)
-                            .slice(0, 32)
-                            .map((route) => route.id)
-                        )
-                      }
-                    >
-                      {t('Select available routes')}
-                    </Button>
-                    <Button
-                      size='sm'
-                      type='button'
-                      variant='ghost'
-                      disabled={!selected.length}
-                      onClick={() => setRoutes([])}
-                    >
-                      {t('Clear')}
-                    </Button>
-                  </div>
+        <section className='key-route-list' aria-label={t('Choose routes')}>
+          {!props.activeModel ? (
+            <EmptyState title={t('Choose a model to see its routes')} />
+          ) : (
+            <>
+              <div className='flex flex-wrap items-center justify-between gap-2'>
+                <div>
+                  <h3 className='font-semibold'>{activeName}</h3>
+                  <Button
+                    size='sm'
+                    variant='link'
+                    type='button'
+                    onClick={() => setDetail(props.activeModel)}
+                  >
+                    {t('Model details')}
+                  </Button>
                 </div>
-                {routes.isLoading && <LoadingState />}
-                {routes.isError && (
-                  <ErrorState
-                    title={t('Unable to load routes')}
-                    onRetry={() => void routes.refetch()}
-                  />
-                )}
-                {(routes.data?.routes || []).map((route) => (
-                  <RouteOptionCard
-                    key={route.id}
-                    route={route}
-                    modelName={activeName}
-                    chat={routes.data?.model.type === 'chat'}
-                    selected={selected.includes(route.id)}
-                    onSelect={(checked) =>
+                <div className='flex gap-2'>
+                  <Button
+                    size='sm'
+                    type='button'
+                    variant='outline'
+                    disabled={!routes.data}
+                    onClick={() =>
                       setRoutes(
-                        checked
-                          ? [...selected, route.id].slice(0, 32)
-                          : selected.filter((id) => id !== route.id)
+                        (routes.data?.routes || [])
+                          .filter((route) => route.available)
+                          .slice(0, 32)
+                          .map((route) => route.id)
                       )
                     }
-                  />
+                  >
+                    {t('Select available routes')}
+                  </Button>
+                  <Button
+                    size='sm'
+                    type='button'
+                    variant='ghost'
+                    disabled={!selected.length}
+                    onClick={() => setRoutes([])}
+                  >
+                    {t('Clear')}
+                  </Button>
+                </div>
+              </div>
+              {routes.isLoading && <LoadingState />}
+              {routes.isError && (
+                <ErrorState
+                  title={t('Unable to load routes')}
+                  onRetry={() => void routes.refetch()}
+                />
+              )}
+              {(routes.data?.routes || []).map((route) => (
+                <RouteOptionCard
+                  key={route.id}
+                  route={route}
+                  modelName={activeName}
+                  chat={routes.data?.model.type === 'chat'}
+                  selected={selected.includes(route.id)}
+                  onSelect={(checked) =>
+                    setRoutes(
+                      checked
+                        ? [...selected, route.id].slice(0, 32)
+                        : selected.filter((id) => id !== route.id)
+                    )
+                  }
+                />
+              ))}
+              {!routes.isLoading &&
+                !routes.isError &&
+                !routes.data?.routes.length && (
+                  <EmptyState title={t('No available routes')} />
+                )}
+              {selected
+                .filter(
+                  (id) => !routes.data?.routes.some((route) => route.id === id)
+                )
+                .map((id) => (
+                  <div key={id} className='rounded-lg border p-3 text-sm'>
+                    <span>
+                      {t('Saved route unavailable')} · {id}
+                    </span>
+                    <Button
+                      type='button'
+                      size='sm'
+                      variant='ghost'
+                      onClick={() =>
+                        setRoutes(selected.filter((route) => route !== id))
+                      }
+                    >
+                      {t('Remove')}
+                    </Button>
+                  </div>
                 ))}
-                {!routes.isLoading &&
-                  !routes.isError &&
-                  !routes.data?.routes.length && (
-                    <EmptyState title={t('No available routes')} />
-                  )}
-                {selected
-                  .filter(
-                    (id) =>
-                      !routes.data?.routes.some((route) => route.id === id)
-                  )
-                  .map((id) => (
-                    <div key={id} className='rounded-lg border p-3 text-sm'>
-                      <span>
-                        {t('Saved route unavailable')} · {id}
-                      </span>
-                      <Button
-                        type='button'
-                        size='sm'
-                        variant='ghost'
-                        onClick={() =>
-                          setRoutes(selected.filter((route) => route !== id))
-                        }
-                      >
-                        {t('Remove')}
-                      </Button>
-                    </div>
-                  ))}
-              </>
-            )}
-          </section>
-        )}
+            </>
+          )}
+        </section>
         <aside className='key-selected-list' aria-label={t('Selected models')}>
           <h3 className='font-semibold'>
             {t('Selected models')}{' '}
@@ -358,14 +352,12 @@ export function KeyRoutePicker(props: {
                     <strong className='block text-sm'>
                       {model?.name || id}
                     </strong>
-                    {custom && (
-                      <small
-                        className='text-muted-foreground block'
-                        data-missing={!count || undefined}
-                      >
-                        {t('{{count}} routes selected', { count })}
-                      </small>
-                    )}
+                    <small
+                      className='text-muted-foreground block'
+                      data-missing={!count || undefined}
+                    >
+                      {t('{{count}} routes selected', { count })}
+                    </small>
                   </span>
                 </Button>
                 <Button

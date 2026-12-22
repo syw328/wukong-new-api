@@ -26,8 +26,6 @@ import {
   SideDrawerSectionHeader,
 } from '@/components/drawer-layout'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 
 import { ROUTING_STRATEGY_LABELS as labels } from '../constants'
 import type { ApiKeyFormValues } from '../lib/api-key-form'
@@ -52,31 +50,25 @@ export function ApiKeyRoutingEditor(props: {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState(1)
-  const [initialDraft, setInitialDraft] = useState('')
   const [draft, setDraft] = useState<KeyRoutingPolicy>(newRoutingPolicy)
-  const [restricted, setRestricted] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
   const [active, setActive] = useState('')
   const policy = props.form.watch('routing_policy')
-  const limited = props.form.watch('model_limits_enabled')
-  const limits = props.form.watch('model_limits')
   const custom = policy?.mode === 'custom'
   const selectedMode = custom ? 'custom' : policy?.default_strategy
-  function begin(makeCustom = false) {
-    const next = structuredClone(policy || newRoutingPolicy())
-    next.allowed_strategies = [next.default_strategy]
-    if (next.mode !== 'custom') next.model_rules = []
-    if (makeCustom && next.mode !== 'custom') {
-      next.version = 2
-      next.mode = 'custom'
-      next.model_rules = []
-    }
-    // Custom routes only shape how the chosen models run; the whitelist stays
-    // whatever the owner set, so other models keep working on the key strategy.
-    const models = limited ? [...limits] : next.model_rules.map((r) => r.model)
-    setInitialDraft(JSON.stringify(next))
-    setDraft(next)
-    setRestricted(limited)
+  function begin() {
+    const next = policy || newRoutingPolicy()
+    const rules = custom ? next.model_rules : []
+    const models = custom
+      ? rules.map((r) => r.model)
+      : props.form.getValues('model_limits')
+    setDraft({
+      ...next,
+      version: 2,
+      mode: 'custom',
+      model_rules: rules,
+      allowed_strategies: [next.default_strategy],
+    })
     setSelected(models)
     setActive(models[0] || '')
     setStep(1)
@@ -92,39 +84,16 @@ export function ApiKeyRoutingEditor(props: {
     })
   }
   function apply() {
-    props.form.setValue('model_limits_enabled', restricted, {
+    props.form.setValue('routing_policy', draft, {
       shouldDirty: true,
+      shouldValidate: true,
     })
-    props.form.setValue('model_limits', restricted ? selected : [], {
-      shouldDirty: true,
-    })
-    if (
-      policy ||
-      JSON.stringify(draft) !== initialDraft ||
-      draft.mode === 'custom'
-    ) {
-      props.form.setValue(
-        'routing_policy',
-        {
-          ...draft,
-          model_rules: draft.model_rules.filter(
-            (rule) => !restricted || selected.includes(rule.model)
-          ),
-        },
-        { shouldDirty: true, shouldValidate: true }
-      )
-    }
     setOpen(false)
   }
-  const valid = routingDraftValid(draft, restricted, selected)
+  const valid = routingDraftValid(draft, selected)
   return (
     <SideDrawerSection>
-      <SideDrawerSectionHeader
-        title={t('Routing strategy')}
-        description={t(
-          'This key uses the selected strategy for every model. Choose Custom routes to set model-specific routing.'
-        )}
-      />
+      <SideDrawerSectionHeader title={t('Routing strategy')} />
       <div
         className='key-strategy-grid'
         role='group'
@@ -137,7 +106,7 @@ export function ApiKeyRoutingEditor(props: {
             variant='outline'
             className='key-strategy-card'
             aria-pressed={selectedMode === value}
-            onClick={() => (value === 'custom' ? begin(true) : choose(value))}
+            onClick={() => (value === 'custom' ? begin() : choose(value))}
           >
             <span className='key-strategy-indicator' aria-hidden />
             <span>
@@ -154,26 +123,6 @@ export function ApiKeyRoutingEditor(props: {
           {t('Keep existing routing behavior')}
         </p>
       )}
-      <div className='key-routing-summary'>
-        <span>
-          {limited
-            ? t('{{count}} models allowed', { count: limits.length })
-            : t('All available models allowed')}
-        </span>
-        <span>
-          {custom
-            ? t('{{count}} routes selected', {
-                count: policy.model_rules.reduce(
-                  (sum, rule) => sum + (rule.route_ids?.length || 0),
-                  0
-                ),
-              })
-            : t('All models use the key strategy')}
-        </span>
-        <Button type='button' variant='link' onClick={() => begin(custom)}>
-          {t('Configure models and routes')}
-        </Button>
-      </div>
       {custom && (
         <div className='grid gap-2'>
           {policy.model_rules.map((rule) => (
@@ -202,9 +151,7 @@ export function ApiKeyRoutingEditor(props: {
         onOpenChange={setOpen}
         // A stray click beside the dialog must not throw away the models and routes picked so far.
         disablePointerDismissal
-        title={t(
-          draft.mode === 'custom' ? 'Custom model routing' : 'Model permissions'
-        )}
+        title={t('Custom model routing')}
         description={t(
           'Apply configuration, then save the key to activate changes.'
         )}
@@ -223,7 +170,7 @@ export function ApiKeyRoutingEditor(props: {
             >
               {t(step === 2 ? 'Back' : 'Cancel')}
             </Button>
-            {step === 1 && draft.mode === 'custom' ? (
+            {step === 1 ? (
               <Button
                 type='button'
                 disabled={!valid}
@@ -239,19 +186,11 @@ export function ApiKeyRoutingEditor(props: {
           </>
         }
       >
-        {draft.mode === 'custom' && (
-          <div className='key-routing-steps'>
-            <span data-active={step === 1}>1. {t('Models and routes')}</span>
-            <span data-active={step === 2}>2. {t('Routing order')}</span>
-          </div>
-        )}
-        {step === 1 && (
-          <Label className='mb-5 flex items-center justify-between'>
-            {t('Allow selected models only')}
-            <Switch checked={restricted} onCheckedChange={setRestricted} />
-          </Label>
-        )}
-        {step === 1 && (restricted || draft.mode === 'custom') && (
+        <div className='key-routing-steps'>
+          <span data-active={step === 1}>1. {t('Models and routes')}</span>
+          <span data-active={step === 2}>2. {t('Routing order')}</span>
+        </div>
+        {step === 1 ? (
           <KeyRoutePicker
             policy={draft}
             models={selected}
@@ -265,36 +204,27 @@ export function ApiKeyRoutingEditor(props: {
               setSelected(models)
             }}
           />
-        )}
-        {step === 2 && (
-          <div className='grid gap-4 lg:grid-cols-2'>
-            {selected.map((model) => (
-              <ModelRoutingRule
-                key={model}
-                model={model}
-                policy={draft}
-                onChange={setDraft}
-              />
-            ))}
-          </div>
-        )}
-        {(draft.mode !== 'custom' || step === 2) && (
-          <div className='mt-5'>
-            <RoutingAdvanced policy={draft} onChange={setDraft} />
-          </div>
+        ) : (
+          <>
+            <div className='grid gap-4 lg:grid-cols-2'>
+              {selected.map((model) => (
+                <ModelRoutingRule
+                  key={model}
+                  model={model}
+                  policy={draft}
+                  onChange={setDraft}
+                />
+              ))}
+            </div>
+            <div className='mt-5'>
+              <RoutingAdvanced policy={draft} onChange={setDraft} />
+            </div>
+          </>
         )}
         <p className='text-muted-foreground mt-4 text-xs'>
           {t(
             'Unavailable routes are skipped. If no selected route works, the request fails without using an unselected route.'
           )}
-          {draft.mode === 'custom' &&
-            !restricted &&
-            ` ${t(
-              'Other models keep working and pick routes by {{strategy}}.',
-              {
-                strategy: t(labels[draft.default_strategy]),
-              }
-            )}`}
         </p>
       </Dialog>
     </SideDrawerSection>

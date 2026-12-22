@@ -79,9 +79,7 @@ export function ModelRoutingRule(props: {
   onChange: (policy: KeyRoutingPolicy) => void
 }) {
   const { t } = useTranslation()
-  const query = useRoutingOptions(
-    props.policy.mode === 'custom' ? props.model : ''
-  )
+  const query = useRoutingOptions(props.model)
   const rule = props.policy.model_rules.find(
     (item) => item.model === props.model
   )
@@ -94,7 +92,6 @@ export function ModelRoutingRule(props: {
     props.onChange({
       ...props.policy,
       version: 2,
-      mode: props.policy.mode || 'automatic',
       model_rules: [
         ...props.policy.model_rules.filter(
           (item) => item.model !== props.model
@@ -123,20 +120,18 @@ export function ModelRoutingRule(props: {
       <h3 className='font-semibold break-all'>
         {query.data?.model.name || props.model}
       </h3>
-      {props.policy.mode === 'custom' && (
-        <Label className='flex items-center justify-between'>
-          {t('Use manual route order')}
-          <Switch
-            checked={manual}
-            onCheckedChange={(checked) =>
-              update({
-                ...effective,
-                route_order: checked ? 'manual' : 'strategy',
-              })
-            }
-          />
-        </Label>
-      )}
+      <Label className='flex items-center justify-between'>
+        {t('Use manual route order')}
+        <Switch
+          checked={manual}
+          onCheckedChange={(checked) =>
+            update({
+              ...effective,
+              route_order: checked ? 'manual' : 'strategy',
+            })
+          }
+        />
+      </Label>
       {!manual && (
         <div className='space-y-1.5'>
           <span className='text-muted-foreground block text-xs'>
@@ -213,23 +208,6 @@ export function ModelRoutingRule(props: {
             </Button>
           </div>
         ))}
-      {props.policy.mode !== 'custom' && rule && (
-        <Button
-          type='button'
-          variant='ghost'
-          size='sm'
-          onClick={() =>
-            props.onChange({
-              ...props.policy,
-              model_rules: props.policy.model_rules.filter(
-                (item) => item.model !== props.model
-              ),
-            })
-          }
-        >
-          {t('Restore key defaults')}
-        </Button>
-      )}
     </section>
   )
 }

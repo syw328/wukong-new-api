@@ -146,11 +146,6 @@ export function getApiKeyFormDefaultValues(
 
 export type KeyRoutePreset = { model: string; routeId: string }
 
-/**
- * A new key that sends one model through one exact route (custom routing), as
- * chosen from that route on the model price page. Other models stay callable
- * on the key strategy; narrowing the models is a separate, explicit choice.
- */
 export function applyKeyRoutePreset(
   values: ApiKeyFormValues,
   preset: KeyRoutePreset
@@ -173,6 +168,11 @@ export function applyKeyRoutePreset(
 export function transformFormDataToPayload(
   data: ApiKeyFormValues
 ): ApiKeyFormData {
+  const policy = data.routing_policy
+  const customModels =
+    policy?.mode === 'custom'
+      ? policy.model_rules.map((rule) => rule.model)
+      : null
   return {
     name: data.name,
     remain_quota: data.unlimited_quota
@@ -182,9 +182,9 @@ export function transformFormDataToPayload(
       ? Math.floor(data.expired_time.getTime() / 1000)
       : -1,
     unlimited_quota: data.unlimited_quota,
-    model_limits_enabled: data.model_limits_enabled,
+    model_limits_enabled: !!customModels || data.model_limits_enabled,
     routing_policy: data.routing_policy,
-    model_limits: data.model_limits.join(','),
+    model_limits: (customModels ?? data.model_limits).join(','),
     allow_ips: data.allow_ips || '',
     allow_api_edit: data.allow_api_edit,
     group: data.group || '',
@@ -204,6 +204,9 @@ export function transformApiKeyToFormDefaults(
   availableAutoGroups: string[] = [],
   maxAutoGroups = 5
 ): ApiKeyFormValues {
+  // Custom permissions come from the routes. Keep independent limits for automatic strategies.
+  const limited =
+    apiKey.model_limits_enabled && apiKey.routing_policy?.mode !== 'custom'
   const availableSet = new Set(availableAutoGroups)
   const storedAutoGroups = apiKey.auto_groups ?? []
   const autoGroups = storedAutoGroups
@@ -221,11 +224,12 @@ export function transformApiKeyToFormDefaults(
         ? new Date(apiKey.expired_time * 1000)
         : undefined,
     unlimited_quota: apiKey.unlimited_quota,
-    model_limits_enabled: apiKey.model_limits_enabled,
+    model_limits_enabled: limited,
     routing_policy: apiKey.routing_policy ?? null,
-    model_limits: apiKey.model_limits
-      ? apiKey.model_limits.split(',').filter(Boolean)
-      : [],
+    model_limits:
+      limited && apiKey.model_limits
+        ? apiKey.model_limits.split(',').filter(Boolean)
+        : [],
     allow_ips: apiKey.allow_ips || '',
     allow_api_edit: apiKey.allow_api_edit === true,
     group: apiKey.group || DEFAULT_GROUP,

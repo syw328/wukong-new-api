@@ -392,9 +392,8 @@ test('a chosen Key strategy applies to all models without caller strategy overri
   installApiFixtures(payloads)
   await renderCreateDrawer()
   fireEvent.click(screen.getByRole('button', { name: /Balanced priority/ }))
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Configure models and routes' })
-  )
+  expect(screen.queryByText('Configure models and routes')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Advanced Settings/ }))
   fireEvent.click(
     screen.getByRole('button', { name: 'Advanced routing permissions' })
   )
@@ -404,7 +403,6 @@ test('a chosen Key strategy applies to all models without caller strategy overri
   expect(
     screen.queryByRole('switch', { name: 'Allow fixed-route requests' })
   ).toBeNull()
-  fireEvent.click(findButton('Apply configuration', true))
   changeInput(getControlByLabel('Name'), 'balanced-key')
   fireEvent.click(findButton('Save changes', true))
   await waitFor(() => expect(payloads).toHaveLength(1))
@@ -451,10 +449,9 @@ test('custom route selection requires routes and saves exact manual order only w
   changeInput(getControlByLabel('Name'), 'routed-media')
   fireEvent.click(findButton('Save changes', true))
   await waitFor(() => expect(createdPayloads).toHaveLength(1))
-  // Choosing routes does not lock the key to those models.
   expect(createdPayloads[0]).toMatchObject({
-    model_limits_enabled: false,
-    model_limits: '',
+    model_limits_enabled: true,
+    model_limits: 'gpt-image-2',
     routing_policy: {
       version: 2,
       mode: 'custom',
@@ -472,36 +469,30 @@ test('custom route selection requires routes and saves exact manual order only w
   })
 })
 
-test('custom routes restrict models only when the owner turns the whitelist on', async () => {
-  const createdPayloads: Array<Record<string, unknown>> = []
-  installApiFixtures(createdPayloads)
-  await renderCreateDrawer()
+test('reopening custom routes keeps the selection and switching to automatic clears it', async () => {
+  const payloads: Array<Record<string, unknown>> = []
+  installApiFixtures(payloads)
+  await renderCreateDrawer({ model: 'gpt-image-2', routeId: 'a'.repeat(24) })
+  expect(screen.queryByText('Configure models and routes')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Custom routes/ }))
-  const whitelist = await screen.findByRole('switch', {
-    name: 'Allow selected models only',
-  })
-  expect(whitelist).toHaveAttribute('aria-checked', 'false')
+  expect(screen.queryByText('Allow selected models only')).toBeNull()
   expect(
-    screen.getByText(
-      /Other models keep working and pick routes by Success rate priority/
-    )
-  ).toBeVisible()
-  fireEvent.click(whitelist)
-  fireEvent.click(
     await screen.findByRole('checkbox', { name: 'Allow model Canvas Image' })
-  )
-  fireEvent.click(
+  ).toBeChecked()
+  expect(
     await screen.findByRole('checkbox', { name: 'Select route Route A image' })
+  ).toBeChecked()
+  fireEvent.click(findButton('Cancel', true))
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Balanced priority/ })
   )
-  fireEvent.click(findButton('Next: routing order', true))
-  fireEvent.click(findButton('Apply configuration', true))
-  changeInput(getControlByLabel('Name'), 'restricted-media')
+  changeInput(getControlByLabel('Name'), 'automatic')
   fireEvent.click(findButton('Save changes', true))
-  await waitFor(() => expect(createdPayloads).toHaveLength(1))
-  expect(createdPayloads[0]).toMatchObject({
-    model_limits_enabled: true,
-    model_limits: 'gpt-image-2',
-    routing_policy: { mode: 'custom' },
+  await waitFor(() => expect(payloads).toHaveLength(1))
+  expect(payloads[0]).toMatchObject({
+    model_limits_enabled: false,
+    model_limits: '',
+    routing_policy: { mode: 'automatic', model_rules: [] },
   })
 })
 
@@ -543,7 +534,7 @@ test('a price page route link opens the create drawer once and hands the preset 
   expect(opened).toBe(1)
 })
 
-test('a route preset from the price page routes that model without limiting the key', async () => {
+test('a route preset from the price page restricts the key to that model', async () => {
   const createdPayloads: Array<Record<string, unknown>> = []
   installApiFixtures(createdPayloads)
   await renderCreateDrawer({ model: 'gpt-image-2', routeId: 'b'.repeat(24) })
@@ -557,8 +548,8 @@ test('a route preset from the price page routes that model without limiting the 
   await waitFor(() => expect(createdPayloads).toHaveLength(1))
   expect(createdPayloads[0]).toMatchObject({
     name: 'route-b-key',
-    model_limits_enabled: false,
-    model_limits: '',
+    model_limits_enabled: true,
+    model_limits: 'gpt-image-2',
     routing_policy: {
       version: 2,
       mode: 'custom',

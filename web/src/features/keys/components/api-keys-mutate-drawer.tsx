@@ -93,6 +93,7 @@ import {
 import { ApiKeyRoutingEditor } from './api-key-routing-editor'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
+import { RoutingAdvanced } from './key-routing-settings'
 
 type ApiKeyMutateDrawerProps = {
   open: boolean
@@ -394,6 +395,9 @@ export function ApiKeysMutateDrawer({
     : t('Enter quota in {{currency}}', { currency: currencyLabel })
   const autoGroupsMode = form.watch('auto_groups_mode')
   const unlimitedQuota = form.watch('unlimited_quota')
+  const policy = form.watch('routing_policy')
+  const showRouting = platformRouting || !!policy
+  const legacyLimits = form.formState.defaultValues?.model_limits_enabled
 
   return (
     <Sheet
@@ -700,9 +704,8 @@ export function ApiKeysMutateDrawer({
               />
             </SideDrawerSection>
 
-            {platformRouting || form.watch('routing_policy') ? (
-              <ApiKeyRoutingEditor form={form} models={models} />
-            ) : (
+            {showRouting && <ApiKeyRoutingEditor form={form} models={models} />}
+            {(!showRouting || (legacyLimits && policy?.mode !== 'custom')) && (
               <FormField
                 control={form.control}
                 name='model_limits'
@@ -757,6 +760,16 @@ export function ApiKeysMutateDrawer({
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                   <div className='flex flex-col gap-4 pt-2'>
+                    {policy && policy.mode !== 'custom' && (
+                      <RoutingAdvanced
+                        policy={policy}
+                        onChange={(next) =>
+                          form.setValue('routing_policy', next, {
+                            shouldDirty: true,
+                          })
+                        }
+                      />
+                    )}
                     <FormField
                       control={form.control}
                       name='allow_ips'

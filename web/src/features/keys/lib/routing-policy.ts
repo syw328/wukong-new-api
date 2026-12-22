@@ -12,7 +12,7 @@ export const routingDescriptions: Record<RoutingStrategy | 'custom', string> = {
   cheapest: 'Prefer the lowest account price for the requested specification.',
   fastest: 'Prefer faster recent responses and generation times.',
   most_reliable: 'Prefer reliable routes with enough recent samples.',
-  custom: 'Choose the models, exact routes and their order yourself.',
+  custom: 'Only use the selected models and routes in the order you set.',
 }
 export function newRoutingPolicy(): KeyRoutingPolicy {
   return {
@@ -62,17 +62,13 @@ export function selectModelRoutes(
 }
 export function routingDraftValid(
   policy: KeyRoutingPolicy,
-  restricted: boolean,
   models: string[]
 ): boolean {
-  const custom = policy.mode === 'custom'
-  if ((restricted || custom) && !models.length) return false
-  return (
-    !custom ||
-    models.every((model) =>
-      policy.model_rules.some(
-        (rule) => rule.model === model && !!rule.route_ids?.length
-      )
-    )
+  if (!models.length || models.length !== policy.model_rules.length) {
+    return false
+  }
+  const selected = new Set(models)
+  return policy.model_rules.every(
+    (rule) => !!rule.route_ids?.length && selected.delete(rule.model)
   )
 }

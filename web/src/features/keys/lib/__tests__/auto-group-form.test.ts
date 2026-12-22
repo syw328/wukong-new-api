@@ -26,6 +26,7 @@ import {
   transformApiKeyToFormDefaults,
   transformFormDataToPayload,
 } from '../api-key-form'
+import { newRoutingPolicy, selectModelRoutes } from '../routing-policy'
 
 const t = ((key: string, options?: Record<string, unknown>) => {
   if (options?.max !== undefined) {
@@ -179,4 +180,46 @@ describe('API key Auto group form mapping', () => {
       'Auto groups must not contain duplicates'
     )
   })
+})
+
+test('custom model permissions follow the rules even for legacy keys without limits', () => {
+  const policy = selectModelRoutes(newRoutingPolicy(), 'minimax-h3', [
+    'a'.repeat(24),
+  ])
+  for (const limited of [false, true]) {
+    const form = transformApiKeyToFormDefaults({
+      ...baseApiKey,
+      routing_policy: policy,
+      model_limits_enabled: limited,
+      model_limits: limited ? 'minimax-h3' : '',
+    })
+    expect(transformFormDataToPayload(form)).toMatchObject({
+      model_limits_enabled: true,
+      model_limits: 'minimax-h3',
+    })
+    expect(
+      transformFormDataToPayload({
+        ...form,
+        routing_policy: newRoutingPolicy(),
+      })
+    ).toMatchObject({
+      model_limits_enabled: false,
+      model_limits: '',
+    })
+  }
+})
+
+test('legacy and automatic keys keep their independent model permissions', () => {
+  for (const policy of [null, newRoutingPolicy()]) {
+    const form = transformApiKeyToFormDefaults({
+      ...baseApiKey,
+      routing_policy: policy,
+      model_limits_enabled: true,
+      model_limits: 'a,b',
+    })
+    expect(transformFormDataToPayload(form)).toMatchObject({
+      model_limits_enabled: true,
+      model_limits: 'a,b',
+    })
+  }
 })
