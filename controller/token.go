@@ -68,7 +68,7 @@ func buildMaskedTokenResponse(token *model.Token) *tokenResponse {
 	if len(autoGroups) == 0 {
 		autoGroups = nil
 	}
-	policy, _ := token.GetRoutingPolicy()
+	policy := maskedToken.ApplyRoutingLimits()
 	return &tokenResponse{Token: &maskedToken, AutoGroups: autoGroups, RoutingPolicy: policy}
 }
 

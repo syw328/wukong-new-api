@@ -572,20 +572,54 @@ func TestPlatformImagesCompatibilityRefundsConfirmedFailure(t *testing.T) {
 	assert.Equal(t, 1, fixture.submissions)
 }
 
+func (fixture *platformImageTest) mediaCall(method, path, token, key, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+token)
+	if method == http.MethodPost {
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", key)
+	}
+	response := httptest.NewRecorder()
+	fixture.engine.ServeHTTP(response, request)
+	return response
+}
+
+func TestCustomMediaKeyRejectsUnselectedModelsBeforeDispatch(t *testing.T) {
+	fixture := newPlatformImageTest(t)
+	const policy = `{"version":2,"mode":"custom","default_strategy":"balanced","allowed_strategies":["balanced"],"model_rules":[{"model":"kling-v3-video","default_strategy":"balanced","allowed_strategies":["balanced"],"route_ids":["aaaaaaaaaaaaaaaaaaaaaaaa"],"route_order":"manual"}]}`
+	// Pre-existing custom key without a stored model whitelist.
+	key, err := model.GetTokenByKey("imagesalice", true)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Model(key).Update("routing_policy", policy).Error)
+	call := fixture.mediaCall
+	models := call(http.MethodGet, "/v1/models", "imagesalice", "", "")
+	require.Equal(t, http.StatusOK, models.Code, models.Body.String())
+	assert.Contains(t, models.Body.String(), "kling-v3-video")
+	assert.NotContains(t, models.Body.String(), "gpt-image-2")
+	const payload = `{"model":"kling-v3-video","prompt":"fixture","authorization_max":0.4,"authorization_token":"signed-fixture-quote","confirmed_price_book_id":"fixture-book"}`
+	for _, path := range []string{"/v1/media/quotes", "/v1/media/generations"} {
+		rejected := call(http.MethodPost, path, "imagesalice", "custom-deny", strings.Replace(payload, "kling-v3-video", "gpt-image-2", 1))
+		require.Equal(t, http.StatusForbidden, rejected.Code, rejected.Body.String())
+		allowed := call(http.MethodPost, path, "imagesalice", "custom-allow", payload)
+		require.Equal(t, http.StatusOK, allowed.Code, allowed.Body.String())
+	}
+	assert.Equal(t, 1, fixture.quotes)
+	assert.Equal(t, 1, fixture.submissions)
+	assert.Contains(t, fixture.requests, "kling-v3-video")
+	var task model.Task
+	require.NoError(t, model.DB.Where("user_id = ?", 7).First(&task).Error)
+	// Changing the allowed models cannot strand an accepted task.
+	next := strings.Replace(policy, "kling-v3-video", "gpt-image-2", 1)
+	require.NoError(t, model.DB.Model(key).Update("routing_policy", next).Error)
+	receipt := call(http.MethodGet, "/v1/media/generations/"+task.TaskID, "imagesalice", "", "")
+	require.Equal(t, http.StatusOK, receipt.Code, receipt.Body.String())
+	assert.Contains(t, receipt.Body.String(), task.TaskID)
+}
+
 func TestPlatformMediaTaskReturnsSettledCharge(t *testing.T) {
 	fixture := newPlatformImageTest(t)
 	const endpoint = "/v1/media/generations"
-	call := func(method, path, token, key, body string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(method, path, strings.NewReader(body))
-		request.Header.Set("Authorization", "Bearer "+token)
-		if method == http.MethodPost {
-			request.Header.Set("Content-Type", "application/json")
-			request.Header.Set("Idempotency-Key", key)
-		}
-		response := httptest.NewRecorder()
-		fixture.engine.ServeHTTP(response, request)
-		return response
-	}
+	call := fixture.mediaCall
 	readTask := func(t *testing.T, response *httptest.ResponseRecorder, status, billingState string, charged any) string {
 		t.Helper()
 		require.Equal(t, http.StatusOK, response.Code, response.Body.String())

@@ -93,7 +93,7 @@ const aiManagementGuide = "# Managing this account's API keys\n\n" +
 	"| `name` | Up to 50 bytes. Use a clear target name such as `cursor-laptop`. |\n" +
 	"| `status` | `enabled` or `disabled`. |\n" +
 	"| `routing_policy` | How requests choose a channel; see below. `null` removes it. New keys default to `most_reliable`. |\n" +
-	"| `model_limits` | Array of model IDs this key may call; `null` or `[]` allows every model. |\n" +
+	"| `model_limits` | Allowed model IDs. In automatic mode, `null` or `[]` allows every model. |\n" +
 	"| `quota` | `{\"unlimited\": true}` or `{\"unlimited\": false, \"limit\": 100}` in credits; `limit` includes what was already used. New keys are unlimited and spend from the account balance. |\n" +
 	"| `allow_ips` | IPs or CIDRs; `null` clears the whitelist. |\n" +
 	"| `expires_at` | RFC 3339 time or Unix seconds in the future; `null` never expires. |\n" +
@@ -103,13 +103,13 @@ const aiManagementGuide = "# Managing this account's API keys\n\n" +
 	"`fastest` (lowest measured latency), `balanced` (weighs all three). Fallback after a failure stays on the same strategy.\n\n" +
 	"Same strategy for every model:\n\n" +
 	"```json\n{\"routing_policy\": {\"version\": 2, \"mode\": \"automatic\", \"default_strategy\": \"cheapest\", \"allowed_strategies\": [\"cheapest\"], \"allow_fixed_routes\": false, \"model_rules\": []}}\n```\n\n" +
-	"Choose channels for some models (models without a rule keep the key's strategy):\n\n" +
+	"Custom mode allows only the models and channels listed in `model_rules`. Choose at least one model.\n\n" +
 	"```json\n{\"routing_policy\": {\"version\": 2, \"mode\": \"custom\", \"default_strategy\": \"most_reliable\", \"allowed_strategies\": [\"most_reliable\"], \"allow_fixed_routes\": false,\n" +
 	"  \"model_rules\": [{\"model\": \"gpt-image-2\", \"route_ids\": [\"<id>\", \"<id>\"], \"route_order\": \"manual\", \"default_strategy\": \"cheapest\", \"allowed_strategies\": [\"cheapest\"]}]}}\n```\n\n" +
 	"- Take `route_ids` (1–32) from `GET /keys/available-routes?model=ID`; prefer routes with `available: true`. To pick \"the cheapest channels\" compare `startingPrice`; for \"the most stable\" compare the success statistics.\n" +
 	"- `route_order`: `manual` tries the routes in the listed order; `strategy` orders them by the rule's strategy.\n" +
 	"- Always set `allowed_strategies` to `[default_strategy]`.\n" +
-	"- If the key has `model_limits`, every rule's model must be in it.\n" +
+	"- Custom mode sets `model_limits` from the rules. To add a model to an already restricted key, include the updated `model_limits` in the same request.\n" +
 	"- `allow_fixed_routes: true` additionally lets callers pin one channel per request with `route_id`. Leave it `false` unless the owner asks.\n" +
 	"- Changing routing invalidates unsubmitted price quotes for that key; tasks already accepted are not affected.\n\n" +
 	"## Examples\n\n" +

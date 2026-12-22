@@ -95,7 +95,7 @@ func keyAPIStatus(token *model.Token) string {
 }
 
 func buildAPIKeyView(token *model.Token) apiKeyView {
-	policy, _ := token.GetRoutingPolicy()
+	policy := token.ApplyRoutingLimits()
 	strategy := "default"
 	if policy != nil {
 		strategy = policy.DefaultStrategy
@@ -379,6 +379,8 @@ func UpdateOwnKey(c *gin.Context) {
 		abortKeyAPI(c, http.StatusForbidden, "api_edit_not_allowed", "This key may not change its settings over the API; its owner can allow it in the console")
 		return
 	}
+	// The key may edit routing but cannot widen the owner's original model scope.
+	token.ApplyRoutingLimits()
 	fields, ok := readKeyAPIFields(c, []string{"name", "routing_policy", "status"})
 	if !ok {
 		return

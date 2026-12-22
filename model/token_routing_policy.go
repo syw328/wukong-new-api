@@ -13,8 +13,7 @@ import (
 
 var TokenRoutingStrategies = []string{"balanced", "cheapest", "fastest", "most_reliable"}
 
-// Model permissions stay in ModelLimits. This document only narrows how an
-// allowed model may run; an omitted rule inherits the key's defaults.
+// In custom mode the rules are the complete list of allowed models and routes.
 type TokenRoutingPolicy struct {
 	Version           int                     `json:"version"`
 	Mode              string                  `json:"mode,omitempty"`
@@ -74,6 +73,9 @@ func (policy *TokenRoutingPolicy) Validate() error {
 	if policy.Version == 2 && policy.Mode != "automatic" && policy.Mode != "custom" {
 		return fmt.Errorf("invalid routing mode")
 	}
+	if policy.Mode == "custom" && len(policy.ModelRules) == 0 {
+		return fmt.Errorf("choose at least one model and its routes")
+	}
 	if policy.Version == 1 && policy.Mode != "" {
 		return fmt.Errorf("routing mode requires policy version 2")
 	}
@@ -127,16 +129,6 @@ func (token *Token) SetRoutingPolicy(policy *TokenRoutingPolicy) error {
 	if err := policy.Validate(); err != nil {
 		return err
 	}
-	// Custom routes do not narrow which models the key may call: that stays
-	// with an explicit ModelLimits whitelist, which rules must stay inside.
-	if token.ModelLimitsEnabled {
-		allowed := token.GetModelLimitsMap()
-		for _, rule := range policy.ModelRules {
-			if !allowed[rule.Model] {
-				return fmt.Errorf("routing rules may only reference models allowed by this key")
-			}
-		}
-	}
 	encoded, err := common.Marshal(policy)
 	if err != nil {
 		return err
@@ -144,7 +136,42 @@ func (token *Token) SetRoutingPolicy(policy *TokenRoutingPolicy) error {
 	if len(encoded) > 192*1024 {
 		return fmt.Errorf("key routing policy is too large")
 	}
+	if err := token.applyRuleModels(policy); err != nil {
+		return err
+	}
 	token.RoutingPolicy = string(encoded)
+	return nil
+}
+
+// ApplyRoutingLimits projects older custom keys that stored only route rules.
+// Reading a key never rewrites its database row or grants extra permissions.
+func (token *Token) ApplyRoutingLimits() *TokenRoutingPolicy {
+	policy, err := token.GetRoutingPolicy()
+	if err != nil || token.applyRuleModels(policy) != nil {
+		token.ModelLimitsEnabled, token.ModelLimits = true, ""
+		return nil
+	}
+	return policy
+}
+
+func (token *Token) applyRuleModels(policy *TokenRoutingPolicy) error {
+	if policy == nil || len(policy.ModelRules) == 0 {
+		return nil
+	}
+	var allowed map[string]bool
+	if token.ModelLimitsEnabled {
+		allowed = token.GetModelLimitsMap()
+	}
+	models := make([]string, 0, len(policy.ModelRules))
+	for _, rule := range policy.ModelRules {
+		if allowed != nil && !allowed[rule.Model] {
+			return fmt.Errorf("routing rules may only reference models allowed by this key")
+		}
+		models = append(models, rule.Model)
+	}
+	if policy.Mode == "custom" {
+		token.ModelLimitsEnabled, token.ModelLimits = true, strings.Join(models, ",")
+	}
 	return nil
 }
 
@@ -182,7 +209,5 @@ func (token *Token) PlatformRoutingContext(modelName string) (*PlatformKeyRoutin
 			return result, nil
 		}
 	}
-	// A model without a custom rule runs on the key strategy like an automatic key.
-	result.Mode = "automatic"
-	return result, nil
+	return nil, fmt.Errorf("this key does not allow the requested model")
 }

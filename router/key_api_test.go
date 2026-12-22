@@ -295,6 +295,23 @@ func TestPortalKeyReadsItselfAndEditsOnlyWhenAllowed(t *testing.T) {
 	assert.Empty(t, fixture.recorded(), "an automatic policy needs no platform route check")
 }
 
+func TestCustomKeySelfEditCannotExpandLegacyModelScope(t *testing.T) {
+	f := newKeyAPITest(t)
+	const policy = `{"version":2,"mode":"custom","default_strategy":"balanced","allowed_strategies":["balanced"],"model_rules":[{"model":"minimax-h3","default_strategy":"balanced","allowed_strategies":["balanced"],"route_ids":["aaaaaaaaaaaaaaaaaaaaaaaa"],"route_order":"manual"}]}`
+	require.NoError(t, model.DB.Model(f.tokens["nativeowner"]).Updates(map[string]any{"routing_policy": policy, "allow_api_edit": true}).Error)
+	const path, key = "/v1/key", "sk-nativeowner"
+	view := f.call(http.MethodGet, path, key, "")
+	require.Equal(t, http.StatusOK, view.Code)
+	assert.Equal(t, []any{"minimax-h3"}, decodeKeyAPI(t, view)["model_limits"])
+	other := strings.Replace(policy, "minimax-h3", "seedance-2.5", 1)
+	rejected := f.call(http.MethodPost, path, key, `{"routing_policy":`+other+`}`)
+	assert.Equal(t, http.StatusBadRequest, rejected.Code)
+	assert.Empty(t, f.recorded())
+	cleared := f.call(http.MethodPost, path, key, `{"routing_policy":null}`)
+	require.Equal(t, http.StatusOK, cleared.Code, cleared.Body.String())
+	assert.Equal(t, []any{"minimax-h3"}, decodeKeyAPI(t, cleared)["model_limits"])
+}
+
 func TestAIManagementKeyManagesEveryKeyUntilRevoked(t *testing.T) {
 	f := newKeyAPITest(t)
 	require.NoError(t, model.DB.AutoMigrate(&model.AIManagementKey{}))

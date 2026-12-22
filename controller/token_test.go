@@ -1017,12 +1017,28 @@ func TestTokenRoutingPolicyDatabaseMatrix(t *testing.T) {
 				policy.ModelRules[0].AllowedStrategies = []string{"cheapest"}
 				policy.ModelRules[0].RouteIDs = []string{strings.Repeat("a", 24), strings.Repeat("b", 24)}
 				policy.ModelRules[0].RouteOrder = "manual"
+				delete(payload, "model_limits_enabled")
+				delete(payload, "model_limits")
 				payload["routing_policy"] = policy
 				ctx, response = newAuthenticatedContext(t, http.MethodPut, "/api/token/", payload, 71)
 				UpdateToken(ctx)
 				require.True(t, decodeAPIResponse(t, response).Success, response.Body.String())
 				var upgraded model.Token
 				require.NoError(t, db.First(&upgraded, token.Id).Error)
+				assert.True(t, upgraded.ModelLimitsEnabled)
+				assert.Equal(t, "gpt-image-2", upgraded.ModelLimits)
+				// Existing custom keys may have no stored whitelist. The view and relay
+				// must agree without a migration, even before the owner saves again.
+				require.NoError(t, db.Model(&upgraded).Updates(map[string]any{"model_limits_enabled": false, "model_limits": ""}).Error)
+				legacy, err := model.GetTokenByIds(token.Id, 71)
+				require.NoError(t, err)
+				view := buildMaskedTokenResponse(legacy)
+				assert.True(t, view.ModelLimitsEnabled)
+				assert.Equal(t, "gpt-image-2", view.ModelLimits)
+				_, err = service.PlatformKeyRoutingHeader(71, token.Id, "platform-media:gpt-image-2")
+				require.NoError(t, err)
+				_, err = service.PlatformKeyRoutingHeader(71, token.Id, "other")
+				require.Error(t, err)
 				upgradedPolicy, err := upgraded.GetRoutingPolicy()
 				require.NoError(t, err)
 				assert.Equal(t, &policy, upgradedPolicy)
@@ -1030,7 +1046,7 @@ func TestTokenRoutingPolicyDatabaseMatrix(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, policy.ModelRules[0].RouteIDs, upgradedContext.RouteIDs)
 				assert.Equal(t, "manual", upgradedContext.RouteOrder)
-				require.NoError(t, db.Model(&model.Token{}).Where("id = ?", token.Id).Update("model_limits", "different-model").Error)
+				require.NoError(t, db.Model(&model.Token{}).Where("id = ?", token.Id).Updates(map[string]any{"model_limits_enabled": true, "model_limits": "different-model"}).Error)
 				_, err = service.PlatformKeyRoutingHeader(71, token.Id, "gpt-image-2")
 				require.Error(t, err, "paid requests must re-read current model permissions")
 			})

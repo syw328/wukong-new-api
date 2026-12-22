@@ -3,11 +3,12 @@ package model
 
 import (
 	"fmt"
+	"strings"
+	"testing"
+
 	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"strings"
-	"testing"
 )
 
 func TestCustomTokenRoutingPolicy(t *testing.T) {
@@ -26,24 +27,24 @@ func TestCustomTokenRoutingPolicy(t *testing.T) {
 	token.ModelLimits = "other"
 	require.Error(t, token.SetRoutingPolicy(&policy), "an explicit whitelist must still cover every custom rule")
 
-	// Custom routes alone do not narrow the key: other models run on the key strategy.
-	for _, limits := range []struct {
-		enabled bool
-		models  string
-	}{{false, ""}, {true, "image,other"}} {
-		token.ModelLimitsEnabled, token.ModelLimits = limits.enabled, limits.models
-		require.NoError(t, token.SetRoutingPolicy(&policy))
-		routed, err := token.PlatformRoutingContext("image")
+	// Both older unrestricted keys and explicitly wider whitelists are bounded by the rules.
+	for _, limits := range []string{"", "image,other"} {
+		old := Token{Id: 23, RoutingPolicy: token.RoutingPolicy, ModelLimitsEnabled: limits != "", ModelLimits: limits}
+		routed, err := old.PlatformRoutingContext("platform-media:image")
 		require.NoError(t, err)
 		assert.Equal(t, "custom", routed.Mode)
-		assert.Len(t, routed.RouteIDs, 2)
-		other, err := token.PlatformRoutingContext("other")
-		require.NoError(t, err)
-		assert.Equal(t, "automatic", other.Mode)
-		assert.Empty(t, other.RouteIDs)
-		assert.Empty(t, other.RouteOrder)
-		assert.Equal(t, []string{"balanced"}, other.AllowedStrategies)
+		assert.Equal(t, policy.ModelRules[0].RouteIDs, routed.RouteIDs)
+		_, err = old.PlatformRoutingContext("other")
+		require.Error(t, err)
+		_, err = old.PlatformRoutingContext("platform-media:other")
+		require.Error(t, err)
+
+		require.NoError(t, old.SetRoutingPolicy(&policy))
+		assert.True(t, old.ModelLimitsEnabled)
+		assert.Equal(t, "image", old.ModelLimits)
 	}
+	policy.ModelRules = nil
+	require.Error(t, token.SetRoutingPolicy(&policy))
 }
 
 func TestAutomaticKeyStrategyOverridesLegacyModelDefaults(t *testing.T) {
