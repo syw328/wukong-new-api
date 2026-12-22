@@ -3,6 +3,7 @@ package model
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -175,17 +176,22 @@ func (token *Token) applyRuleModels(policy *TokenRoutingPolicy) error {
 	return nil
 }
 
+var ErrCustomModelNotSelected = errors.New("model not selected in custom routing")
+
 func (token *Token) PlatformRoutingContext(modelName string) (*PlatformKeyRoutingContext, error) {
 	modelName = strings.TrimPrefix(modelName, "platform-media:")
 	if modelName == "" || len(modelName) > 160 || token.Id <= 0 {
 		return nil, fmt.Errorf("invalid platform key routing context")
 	}
-	if token.ModelLimitsEnabled && !token.GetModelLimitsMap()[modelName] {
-		return nil, fmt.Errorf("this key does not allow the requested model")
-	}
 	policy, err := token.GetRoutingPolicy()
 	if err != nil {
 		return nil, err
+	}
+	if token.ModelLimitsEnabled && !token.GetModelLimitsMap()[modelName] {
+		if policy != nil && policy.Mode == "custom" {
+			return nil, ErrCustomModelNotSelected
+		}
+		return nil, fmt.Errorf("this key does not allow the requested model")
 	}
 	result := &PlatformKeyRoutingContext{Version: 1, KeyID: fmt.Sprint(token.Id), Model: modelName,
 		DefaultStrategy: "most_reliable", AllowedStrategies: slices.Clone(TokenRoutingStrategies), AllowFixedRoutes: true,
@@ -209,5 +215,5 @@ func (token *Token) PlatformRoutingContext(modelName string) (*PlatformKeyRoutin
 			return result, nil
 		}
 	}
-	return nil, fmt.Errorf("this key does not allow the requested model")
+	return nil, ErrCustomModelNotSelected
 }

@@ -23,7 +23,7 @@ func TestCustomTokenRoutingPolicy(t *testing.T) {
 	assert.Contains(t, string(raw), `"route_order":"manual"`)
 	assert.Contains(t, string(raw), strings.Repeat("a", 24))
 	_, err = token.PlatformRoutingContext("other")
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrCustomModelNotSelected)
 	token.ModelLimits = "other"
 	require.Error(t, token.SetRoutingPolicy(&policy), "an explicit whitelist must still cover every custom rule")
 
@@ -37,7 +37,7 @@ func TestCustomTokenRoutingPolicy(t *testing.T) {
 		_, err = old.PlatformRoutingContext("other")
 		require.Error(t, err)
 		_, err = old.PlatformRoutingContext("platform-media:other")
-		require.Error(t, err)
+		require.ErrorIs(t, err, ErrCustomModelNotSelected)
 
 		require.NoError(t, old.SetRoutingPolicy(&policy))
 		assert.True(t, old.ModelLimitsEnabled)

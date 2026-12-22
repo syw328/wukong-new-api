@@ -3,12 +3,15 @@ package service
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
 )
 
 const PlatformKeyContextHeader = "X-Platform-Key-Context"
@@ -27,6 +30,23 @@ func PlatformClientUserAgent(userAgent string) string {
 	return strings.TrimSpace(value[:min(len(value), 512)])
 }
 
+// The auth cache contains model limits but no route rules. Check the reason only on denial.
+func ModelForbiddenMessage(c *gin.Context, name string) string {
+	token, err := model.GetTokenByIds(c.GetInt("token_id"), c.GetInt("id"))
+	if err == nil {
+		_, err = token.PlatformRoutingContext(name)
+	}
+	return modelDenial(c, name, err)
+}
+
+func modelDenial(c *gin.Context, name string, err error) string {
+	key := i18n.MsgDistributorTokenModelForbidden
+	if errors.Is(err, model.ErrCustomModelNotSelected) {
+		key = i18n.MsgCustomModelNotSelected
+	}
+	return i18n.T(c, key, map[string]any{"Model": strings.TrimPrefix(name, "platform-media:")})
+}
+
 // Read the current owned token row for each new quote/submission. In-flight
 // work and result polling keep their frozen authorization; a stale token cache
 // must never re-enable a model or strategy that its owner just removed.
@@ -40,6 +60,9 @@ func PlatformKeyRoutingHeader(userID, tokenID int, modelName string) (string, er
 		return "", fmt.Errorf("platform key is unavailable")
 	}
 	policy, err := token.PlatformRoutingContext(modelName)
+	if errors.Is(err, model.ErrCustomModelNotSelected) {
+		return "", errors.New(modelDenial(nil, modelName, err))
+	}
 	if err != nil {
 		return "", err
 	}

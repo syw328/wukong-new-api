@@ -579,6 +579,7 @@ func (fixture *platformImageTest) mediaCall(method, path, token, key, body strin
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Idempotency-Key", key)
 	}
+	request.Header.Set("Accept-Language", "zh-CN")
 	response := httptest.NewRecorder()
 	fixture.engine.ServeHTTP(response, request)
 	return response
@@ -600,9 +601,19 @@ func TestCustomMediaKeyRejectsUnselectedModelsBeforeDispatch(t *testing.T) {
 	for _, path := range []string{"/v1/media/quotes", "/v1/media/generations"} {
 		rejected := call(http.MethodPost, path, "imagesalice", "custom-deny", strings.Replace(payload, "kling-v3-video", "gpt-image-2", 1))
 		require.Equal(t, http.StatusForbidden, rejected.Code, rejected.Body.String())
+		assert.Contains(t, rejected.Body.String(), "「自定义」里没选模型 gpt-image-2")
+		assert.Contains(t, rejected.Body.String(), "API 密钥 → 编辑 → 自定义」勾选该模型和线路并保存")
 		allowed := call(http.MethodPost, path, "imagesalice", "custom-allow", payload)
 		require.Equal(t, http.StatusOK, allowed.Code, allowed.Body.String())
 	}
+	for _, path := range []string{"/v1/chat/completions", "/v1/images/generations"} {
+		rejected := call(http.MethodPost, path, "imagesalice", "denied-direct", `{"model":"gpt-image-2","prompt":"fixture"}`)
+		require.Equal(t, http.StatusForbidden, rejected.Code, rejected.Body.String())
+		assert.Contains(t, rejected.Body.String(), "「自定义」里没选模型 gpt-image-2")
+	}
+	ordinary := call(http.MethodPost, "/v1/media/quotes", "imagesrestricted", "ordinary-limit", payload)
+	require.Equal(t, http.StatusForbidden, ordinary.Code)
+	assert.NotContains(t, ordinary.Body.String(), "自定义")
 	assert.Equal(t, 1, fixture.quotes)
 	assert.Equal(t, 1, fixture.submissions)
 	assert.Contains(t, fixture.requests, "kling-v3-video")

@@ -46,7 +46,7 @@ func proxyPlatformPortal(c *gin.Context, path string, accountPrice bool, mediaQu
 			allowed, typed := limits.(map[string]bool)
 			name, named := payload["model"].(string)
 			if !valid || !typed || !named || !allowed[name] {
-				c.JSON(403, gin.H{"success": false, "message": "This token does not allow the requested model"})
+				c.JSON(403, gin.H{"success": false, "message": service.ModelForbiddenMessage(c, name)})
 				return
 			}
 		}

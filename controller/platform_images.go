@@ -20,6 +20,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -86,7 +87,7 @@ func PlatformImagesCompatibility(router http.Handler) gin.HandlerFunc {
 			limits, present := c.Get("token_model_limit")
 			allowed, typed := limits.(map[string]bool)
 			if !present || !typed || !allowed[name] {
-				c.JSON(403, gin.H{"error": gin.H{"code": "model_access_denied", "message": "This token does not allow the requested image model"}})
+				c.JSON(403, gin.H{"error": gin.H{"code": "model_access_denied", "message": service.ModelForbiddenMessage(c, name)}})
 				return
 			}
 		}

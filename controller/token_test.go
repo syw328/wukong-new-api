@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
@@ -919,6 +920,7 @@ type tokenBeforeRouting struct {
 func (tokenBeforeRouting) TableName() string { return "tokens" }
 
 func TestTokenRoutingPolicyDatabaseMatrix(t *testing.T) {
+	require.NoError(t, i18n.Init())
 	for _, engine := range []struct{ name, env string }{{"sqlite", ""}, {"mysql", "TEST_MYSQL_DSN"}, {"postgres", "TEST_POSTGRES_DSN"}} {
 		for _, upgrade := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/upgrade=%v", engine.name, upgrade), func(t *testing.T) {
@@ -1037,8 +1039,9 @@ func TestTokenRoutingPolicyDatabaseMatrix(t *testing.T) {
 				assert.Equal(t, "gpt-image-2", view.ModelLimits)
 				_, err = service.PlatformKeyRoutingHeader(71, token.Id, "platform-media:gpt-image-2")
 				require.NoError(t, err)
-				_, err = service.PlatformKeyRoutingHeader(71, token.Id, "other")
-				require.Error(t, err)
+				_, err = service.PlatformKeyRoutingHeader(71, token.Id, "platform-media:other")
+				require.ErrorContains(t, err, "「自定义」里没选模型 other")
+				assert.NotContains(t, err.Error(), "platform-media:")
 				upgradedPolicy, err := upgraded.GetRoutingPolicy()
 				require.NoError(t, err)
 				assert.Equal(t, &policy, upgradedPolicy)
