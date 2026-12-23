@@ -20,11 +20,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// platformResponsesViaChat serves POST /v1/responses on the platform relay channel
-// through the platform's /v1/chat/completions. The platform's own /v1/responses only
-// accepts one pinned Codex client contract, while chat completions carries every
-// model, route, account price and agent markup, so ordinary Responses clients are
-// converted here and the answer is converted back.
+// platformResponsesViaChat converts ordinary Responses requests and replies when
+// the selected route only speaks Chat Completions. Codex turns stay native.
 func platformResponsesViaChat(c *gin.Context, info *relaycommon.RelayInfo, adaptor channel.Adaptor, request *dto.OpenAIResponsesRequest) (*dto.Usage, *types.NewAPIError) {
 	result, err := service.ConvertRequestByID(c, info, relayconvert.ConverterOpenAIResponsesToOpenAIChat, *request)
 	if err != nil {
