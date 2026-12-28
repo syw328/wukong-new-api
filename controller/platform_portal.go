@@ -50,6 +50,12 @@ func proxyPlatformPortal(c *gin.Context, path string, accountPrice bool, mediaQu
 				return
 			}
 		}
+		if mediaQuote {
+			if body, err = service.PlatformMediaSourceBody(c.GetInt("id"), body, payload); err != nil {
+				platformReadError(c, err)
+				return
+			}
+		}
 	}
 	request, err := http.NewRequestWithContext(c.Request.Context(), c.Request.Method, origin+path, bytes.NewReader(body))
 	if err != nil {

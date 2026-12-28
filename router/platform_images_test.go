@@ -66,6 +66,7 @@ type platformImageTest struct {
 	quotes         int
 	uploads        int
 	requests       map[string]map[string]any
+	quoted         map[string]any
 	png            []byte
 	fail           bool
 	catalogDown    bool
@@ -150,6 +151,8 @@ func newPlatformImageTest(t *testing.T) *platformImageTest {
 			_, _ = io.WriteString(w, `{"images":["https://images.example/uploads/fixture.png"]}`)
 		case request.URL.Path == "/v1/media/quotes":
 			fixture.quotes++
+			fixture.quoted = nil
+			require.NoError(t, common.DecodeJson(request.Body, &fixture.quoted))
 			_, _ = io.WriteString(w, `{"authorization_max":0.4,"authorization_token":"signed-fixture-quote","confirmed_price_book_id":"fixture-book"}`)
 		case request.Method == http.MethodPost && request.URL.Path == "/v1/media/generations":
 			if fixture.rejectQuote != "" {
@@ -671,6 +674,40 @@ func TestPlatformMediaTaskReturnsSettledCharge(t *testing.T) {
 	var user model.User
 	require.NoError(t, model.DB.First(&user, 7).Error)
 	assert.Equal(t, 60_000, user.UsedQuota)
+}
+
+// The platform knows its own task IDs only, never the ones this gateway hands to callers.
+func TestPlatformMediaSourceTaskUsesPlatformID(t *testing.T) {
+	fixture := newPlatformImageTest(t)
+	const endpoint = "/v1/media/generations"
+	body := func(params string) string {
+		return `{"model":"kling-v3-video","params":` + params + `,"authorization_max":0.4,"authorization_token":"signed-fixture-quote","confirmed_price_book_id":"fixture-book"}`
+	}
+	sent := func(path, token, key, params string) any {
+		t.Helper()
+		response := fixture.mediaCall(http.MethodPost, path, token, key, body(params))
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		if path == endpoint {
+			return fixture.requests["kling-v3-video"]["params"]
+		}
+		return fixture.quoted["params"]
+	}
+	require.Empty(t, sent(endpoint, "imagesalice", "source-original", `{}`))
+	var source model.Task
+	require.NoError(t, model.DB.Where("user_id = ?", 7).First(&source).Error)
+	require.Equal(t, "act_1", source.GetUpstreamTaskID())
+	params := `{"source_task_id":"` + source.TaskID + `","fps":24}`
+	want := map[string]any{"source_task_id": "act_1", "fps": 24.0}
+	assert.Equal(t, want, sent("/v1/media/quotes", "imagesalice", "", params))
+	assert.Equal(t, want, sent(endpoint, "imagesalice", "source-enhance", params), "the signed quote covers params, so both carry the same ID")
+	replay := fixture.mediaCall(http.MethodPost, endpoint, "imagesalice", "source-enhance", body(params))
+	assert.Contains(t, replay.Body.String(), `"replayed":true`)
+	assert.Equal(t, 2, fixture.submissions)
+	require.NoError(t, model.DB.Model(&source).Update("user_id", 8).Error)
+	for _, path := range []string{"/v1/media/quotes", endpoint} {
+		assert.Equal(t, map[string]any{"source_task_id": source.TaskID, "fps": 24.0}, sent(path, "imagesalice", "source-foreign", params),
+			"another user's task is never resolved")
+	}
 }
 
 func TestPlatformMediaFirstReadWithoutBackgroundPoll(t *testing.T) {

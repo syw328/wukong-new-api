@@ -74,7 +74,6 @@ func PlatformMediaIdempotency() gin.HandlerFunc {
 			c.AbortWithStatusJSON(400, gin.H{"error": gin.H{"code": "invalid_json"}})
 			return
 		}
-		c.Request.Body = io.NopCloser(bytes.NewReader(body))
 		taskID := PlatformMediaTaskID(c.GetInt("id"), key)
 		fingerprint := fmt.Sprintf("%x", sha256.Sum256(normalized))
 		if original, ok := c.Request.Context().Value(platformImageFingerprintKey{}).(string); ok && original != "" {
@@ -143,6 +142,14 @@ func PlatformMediaIdempotency() gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusOK, reply)
 			return
 		}
+		// The fingerprint above stays that of the caller's own request.
+		body, err = service.PlatformMediaSourceBody(c.GetInt("id"), body, input)
+		if err != nil {
+			c.AbortWithStatusJSON(503, gin.H{"error": gin.H{"code": "source_task_unavailable"}})
+			return
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		c.Request.ContentLength = int64(len(body))
 		c.Set("platform_media_public_task_id", taskID)
 		c.Set("platform_media_request_fingerprint", fingerprint)
 		c.Next()
