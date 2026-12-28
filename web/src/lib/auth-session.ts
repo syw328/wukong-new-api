@@ -431,11 +431,14 @@ export async function getFreshAuthHeaders(): Promise<Record<string, string>> {
   }
 
   const outcome = await refreshAuthentication()
+  const current = useAuthStore.getState().auth
+  if (auth.session && auth.session.sid !== current.session?.sid) {
+    throw new Error(t('Session expired!'))
+  }
   if (outcome.kind === 'authenticated') {
     return getCommonHeaders()
   }
 
-  const current = useAuthStore.getState().auth
   if (
     current.accessToken &&
     current.accessExpiresAt &&

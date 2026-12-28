@@ -123,6 +123,26 @@ export function portalStorageKey(key: string): string {
   return portalRuntime().basePath ? `newapi:portal:${key}` : key
 }
 
+// The site writes this record on balance updates too. Use it only to discard
+// stale in-memory data. The server authenticates the new account via OAuth.
+export function onSiteAccountChange(listener: (signedIn: boolean) => void) {
+  if (!portalRuntime().basePath) return
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== 'authSession:v1') return
+    let previous, next
+    try {
+      previous = JSON.parse(event.oldValue || 'null')?.id
+      next = JSON.parse(event.newValue || 'null')?.id
+    } catch {
+      listener(false)
+      return
+    }
+    if (previous !== next) listener(Boolean(next))
+  }
+  window.addEventListener('storage', handleStorage)
+  return () => window.removeEventListener('storage', handleStorage)
+}
+
 function scopedStorage(type: 'localStorage' | 'sessionStorage'): Storage {
   const keys = () => {
     const storage = window[type]

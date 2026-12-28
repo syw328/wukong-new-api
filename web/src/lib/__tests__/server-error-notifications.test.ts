@@ -30,6 +30,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { saveModelPricing } from '@/features/model-pricing/api'
 import { useUpdateOption } from '@/features/system-settings/hooks/use-update-option'
+import { getFreshAuthHeaders } from '@/lib/auth-session'
 import { handleServerError } from '@/lib/handle-server-error'
 import { api } from '@/lib/http-client'
 import { createAppQueryClient } from '@/lib/query-client'
@@ -277,9 +278,13 @@ it('handles circular error causes and prioritizes translated stable error codes'
   expect(notify).toHaveBeenCalledTimes(1)
 })
 
-it.each([200, 401])(
-  'refreshes a 401 through the real auth client and only reports a terminal failure (refresh HTTP %i)',
-  async (refreshStatus) => {
+it.each([
+  [200, 'test-session'],
+  [401, 'test-session'],
+  [200, 'another-session'],
+] as const)(
+  'refreshes a 401 and retries only within the original session (refresh HTTP %i, %s)',
+  async (refreshStatus, sid) => {
     window.history.replaceState({}, '', '/sign-in')
     const original: AuthBundle = {
       access_token: 'expired-access',
@@ -300,6 +305,7 @@ it.each([200, 401])(
     useAuthStore.getState().auth.setBundle(original)
     const fresh = {
       ...original,
+      session: { ...original.session, sid },
       access_token: 'fresh-access',
       access_expires_at: 2_000_000_000,
     }
@@ -353,7 +359,12 @@ it.each([200, 401])(
       .catch(handleServerError)
     expect(open).toHaveBeenCalledTimes(1)
     expect(open.mock.calls[0][1]).toBe('/api/user/auth/refresh')
-    if (refreshStatus === 200) {
+    if (sid !== original.session.sid) {
+      expect(requests).toBe(1)
+      expect(useAuthStore.getState().auth.session?.sid).toBe(sid)
+      useAuthStore.getState().auth.setBundle(original)
+      await expect(getFreshAuthHeaders()).rejects.toThrow('Session expired!')
+    } else if (refreshStatus === 200) {
       expect(requests).toBe(2)
       expect(notify).not.toHaveBeenCalled()
       expect(useAuthStore.getState().auth.accessToken).toBe('fresh-access')
@@ -368,7 +379,7 @@ it.each([200, 401])(
   }
 )
 
-it('never refreshes or replays a failed single-use authorization request', async () => {
+function startAuthenticatedSession() {
   useAuthStore.getState().auth.setBundle({
     access_token: 'access',
     token_type: 'Bearer',
@@ -385,6 +396,27 @@ it('never refreshes or replays a failed single-use authorization request', async
       expires_at: 2_000_000_000,
     },
   })
+}
+
+it('discards a revealed key that arrives after sign-out', async () => {
+  startAuthenticatedSession()
+  api.defaults.adapter = async (config) => {
+    useAuthStore.getState().auth.reset()
+    return {
+      data: { success: true, data: { key: 'old-account' } },
+      status: 200,
+      statusText: 'OK',
+      headers: {},
+      config,
+    }
+  }
+  await expect(api.post('/api/token/1/key')).rejects.toBeInstanceOf(
+    CanceledError
+  )
+})
+
+it('never refreshes or replays a failed single-use authorization request', async () => {
+  startAuthenticatedSession()
   const send = vi.spyOn(XMLHttpRequest.prototype, 'send')
   const adapter = vi.fn<AxiosAdapter>(async (config) => {
     throw new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, {

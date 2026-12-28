@@ -155,6 +155,14 @@ func authenticateDashboardRequest(c *gin.Context) (*model.UserBase, service.Auth
 	return user, identity, credentialKind == dashboardCredentialPAT, nil
 }
 
+func dashboardSessionUser(c *gin.Context, identity service.AuthIdentity) (*model.UserBase, error) {
+	session, user, err := service.ValidateLoginSession(identity)
+	if err != nil {
+		return nil, err
+	}
+	return user, service.CheckPortalSession(c.Request, user.Id, session.LoginMethod)
+}
+
 func classifyDashboardCredential(c *gin.Context) (*model.UserBase, service.AuthIdentity, dashboardCredentialKind, error) {
 	raw, ok := authorizationToken(c.GetHeader("Authorization"))
 	if !ok {
@@ -165,7 +173,7 @@ func classifyDashboardCredential(c *gin.Context) (*model.UserBase, service.AuthI
 		if err != nil {
 			return nil, service.AuthIdentity{}, dashboardCredentialInternal, err
 		}
-		_, user, err := service.ValidateLoginSession(identity)
+		user, err := dashboardSessionUser(c, identity)
 		if err != nil {
 			return nil, service.AuthIdentity{}, dashboardCredentialInternal, err
 		}
@@ -267,7 +275,7 @@ func TokenOrUserAuth() func(c *gin.Context) {
 				writeDashboardAuthError(c, err)
 				return
 			}
-			_, user, err := service.ValidateLoginSession(identity)
+			user, err := dashboardSessionUser(c, identity)
 			if err != nil {
 				writeDashboardAuthError(c, err)
 				return

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { initializeFrontendCache } from '@/lib/frontend-cache'
 import { buildOAuthAuthorizationUrl } from '@/lib/oauth'
 import {
+  onSiteAccountChange,
   portalApiOrigin,
   portalPublicApiOrigin,
   portalLocalStorage,
@@ -29,6 +30,29 @@ function mountedPortal(): void {
 }
 
 describe('mounted portal paths and storage', () => {
+  it('drops cached keys on site account changes, ignoring balance updates and standalone portals', () => {
+    const events: boolean[] = []
+    const listen = () => onSiteAccountChange((value) => events.push(value))
+    const change = (newValue: string | null) => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'authSession:v1',
+          oldValue: '{"id":"a"}',
+          newValue,
+        })
+      )
+    }
+    expect(listen()).toBeUndefined()
+    mountedPortal()
+    const stop = listen()
+    change('{"id":"a","points":20}')
+    change('{"id":"b"}')
+    change(null)
+    stop?.()
+    change('{"id":"c"}')
+    expect(events).toEqual([true, false])
+  })
+
   it.each([false, true])(
     'uses the correct linked-account callback for mounted portal: %s',
     (mounted) => {

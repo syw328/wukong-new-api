@@ -23,6 +23,14 @@ func RefreshAuth(c *gin.Context) {
 		return
 	}
 	bundle, user, err := service.RefreshLoginSession(rawRefreshToken, c.GetHeader("X-Auth-Session"), c.ClientIP(), c.Request.UserAgent())
+	if err == nil {
+		err = service.CheckPortalSession(c.Request, user.Id, bundle.Session.LoginMethod)
+		if errors.Is(err, service.ErrLoginSessionRevoked) {
+			if _, revokeErr := model.RevokeUserSession(user.Id, bundle.Session.SID, "platform_account_changed"); revokeErr != nil {
+				err = revokeErr
+			}
+		}
+	}
 	if err != nil {
 		if errors.Is(err, service.ErrRefreshTokenInvalid) || errors.Is(err, service.ErrLoginSessionRevoked) {
 			service.ClearRefreshCookie(c)

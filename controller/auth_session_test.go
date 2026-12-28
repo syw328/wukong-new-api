@@ -1,12 +1,18 @@
 package controller
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
@@ -15,6 +21,62 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestPortalAccountSwitchBlocksStaleKeyCreationAndRefresh(t *testing.T) {
+	user, _ := setupSecurityEnrollmentTest(t)
+	secret := strings.Repeat("s", 40)
+	t.Setenv("PLATFORM_RELAY_SECRET", secret)
+	t.Setenv("PLATFORM_RELAY_OAUTH_PROVIDER_ID", "1")
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	require.NoError(t, model.DB.Create(&model.UserOAuthBinding{UserId: user.Id, ProviderId: 1, ProviderUserId: "site-A"}).Error)
+	session, err := service.CreateLoginSession(user.Id, "oauth:platform", "127.0.0.1", "browser")
+	require.NoError(t, err)
+	router := gin.New()
+	router.POST("/api/token/", middleware.UserAuth(), AddToken)
+	router.POST("/api/user/auth/refresh", RefreshAuth)
+	post := func(path, subject string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"name":"test","unlimited_quota":true,"expired_time":-1}`))
+		req.Header.Set("Content-Type", "application/json")
+		if path == "/api/token/" {
+			req.Header.Set("Authorization", "Bearer "+session.AccessToken)
+		} else {
+			req.AddCookie(&http.Cookie{Name: service.RefreshCookieName, Value: session.RefreshToken})
+		}
+		payload, err := common.Marshal(gin.H{"origin": "https://tenant.test", "basePath": "/api", "transportPath": "/api/open-platform", "siteUserId": subject})
+		require.NoError(t, err)
+		context := base64.RawURLEncoding.EncodeToString(payload)
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(context))
+		req.Header.Set("X-Platform-Portal-Context", context)
+		req.Header.Set("X-Platform-Portal-Signature", hex.EncodeToString(mac.Sum(nil)))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
+	}
+	require.True(t, decodeAPIResponse(t, post("/api/token/", "site-A")).Success)
+	assert.Equal(t, http.StatusUnauthorized, post("/api/token/", "site-B").Code)
+	assert.Equal(t, http.StatusUnauthorized, post("/api/token/", "").Code)
+	count, err := model.CountUserTokens(user.Id)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count)
+	refresh := post("/api/user/auth/refresh", "site-B")
+	require.Equal(t, http.StatusUnauthorized, refresh.Code)
+	assert.NotContains(t, refresh.Body.String(), "access_token")
+	assert.Contains(t, refresh.Header().Get("Set-Cookie"), "new_api_refresh=;")
+	assert.Equal(t, http.StatusUnauthorized, post("/api/user/auth/refresh", "site-A").Code)
+	assert.Equal(t, http.StatusUnauthorized, post("/api/token/", "site-A").Code)
+
+	other := &model.User{Username: "second-account", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "second"}
+	require.NoError(t, model.DB.Create(other).Error)
+	require.NoError(t, model.DB.Create(&model.UserOAuthBinding{UserId: other.Id, ProviderId: 1, ProviderUserId: "site-B"}).Error)
+	session, err = service.CreateLoginSession(other.Id, "oauth:platform", "127.0.0.1", "browser")
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, post("/api/user/auth/refresh", "site-B").Code)
+	require.True(t, decodeAPIResponse(t, post("/api/token/", "site-B")).Success)
+	count, err = model.CountUserTokens(other.Id)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count)
+}
 
 func TestAuthLogoutRejectsRefreshCookieSessionMismatch(t *testing.T) {
 	previousDB := model.DB

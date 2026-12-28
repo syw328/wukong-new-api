@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
+	"gorm.io/gorm"
 )
 
 // 平台钱包权威（方案 B）：配置了 PLATFORM_RELAY_SECRET 时本实例是聚合平台的开放平台前台，
@@ -57,15 +59,51 @@ func PlatformBalanceQuota(balance float64) (int, bool) {
 	return int(quota), true
 }
 
+func platformOAuthBinding(userID int) (*model.UserOAuthBinding, error) {
+	providerID, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("PLATFORM_RELAY_OAUTH_PROVIDER_ID")))
+	if providerID <= 0 || userID <= 0 {
+		return nil, fmt.Errorf("platform relay identity is unavailable")
+	}
+	return model.GetUserOAuthBinding(userID, providerID)
+}
+
+// A dashboard session can outlive its site's login. Compare against the same
+// OAuth subject used for billing without ever changing the owner of a key.
+func CheckPortalSession(r *http.Request, userID int, loginMethod string) error {
+	if r.Header.Get("X-Platform-Portal-Context") == "" {
+		return nil
+	}
+	portal, ok := common.PlatformPortalForRequest(r)
+	if !ok {
+		return ErrAuthTokenInvalid
+	}
+	if portal.SiteUserID == nil {
+		return nil
+	}
+	binding, err := platformOAuthBinding(userID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		if loginMethod != "oauth:platform" {
+			return nil // Local portal account, e.g. an unlinked administrator.
+		}
+		return ErrLoginSessionRevoked
+	}
+	if err != nil {
+		return err
+	}
+	if *portal.SiteUserID == "" || *portal.SiteUserID != binding.ProviderUserId {
+		return ErrLoginSessionRevoked
+	}
+	return nil
+}
+
 // PlatformRelayIdentityHeaders fails closed when the authenticated portal user
 // has no platform OAuth binding. The service account is never a fallback payer.
 func PlatformRelayIdentityHeaders(userID int) (map[string]string, error) {
 	secret := strings.TrimSpace(os.Getenv("PLATFORM_RELAY_SECRET"))
-	providerID, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("PLATFORM_RELAY_OAUTH_PROVIDER_ID")))
-	if len(secret) < 32 || providerID <= 0 || userID <= 0 {
+	if len(secret) < 32 {
 		return nil, fmt.Errorf("platform relay identity is unavailable")
 	}
-	binding, err := model.GetUserOAuthBinding(userID, providerID)
+	binding, err := platformOAuthBinding(userID)
 	if err != nil || binding == nil || strings.TrimSpace(binding.ProviderUserId) == "" {
 		return nil, fmt.Errorf("platform OAuth binding is required")
 	}

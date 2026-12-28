@@ -19,6 +19,8 @@ type PlatformPortal struct {
 	TransportPath string `json:"transportPath"`
 	BrandName     string `json:"brandName"`
 	Logo          string `json:"logo"`
+	// Only on dashboard API requests. Empty means signed out, nil means no site session check.
+	SiteUserID *string `json:"siteUserId,omitempty"`
 }
 
 func PlatformPortalForRequest(r *http.Request) (PlatformPortal, bool) {

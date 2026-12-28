@@ -42,7 +42,11 @@ import {
 } from '@/lib/auth-session'
 import { subscribeAuthSessionEvents } from '@/lib/auth-session-sync'
 import { resolveLegacyRoute } from '@/lib/legacy-route'
-import { portalInternalPath, portalPagePath } from '@/lib/portal-runtime'
+import {
+  onSiteAccountChange,
+  portalInternalPath,
+  portalPagePath,
+} from '@/lib/portal-runtime'
 import { useAuthStore } from '@/stores/auth-store'
 
 function RootComponent() {
@@ -69,6 +73,19 @@ function RootComponent() {
         }
       }),
     [queryClient]
+  )
+
+  useEffect(
+    () =>
+      onSiteAccountChange((signedIn) => {
+        if (!useAuthStore.getState().auth.session) return
+        clearAuthenticatedClientState(queryClient, false)
+        // Unmount the key page, including already revealed secrets. The site
+        // can still be completing logout, so do not start OAuth on sign-out.
+        if (signedIn) window.location.reload()
+        else void navigate({ to: '/pricing', replace: true })
+      }),
+    [navigate, queryClient]
   )
 
   useEffect(

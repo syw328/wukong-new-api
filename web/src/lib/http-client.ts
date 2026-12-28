@@ -40,6 +40,7 @@ declare module 'axios' {
     disableDuplicate?: boolean
     skipAuthRefresh?: boolean
     authRetry?: boolean
+    authSessionId?: string
     acceptAuthRotation?: boolean
     singleUseAuthorization?: boolean
   }
@@ -86,6 +87,11 @@ function redirectToSignIn(): void {
 
 api.interceptors.response.use(
   (response) => {
+    const sid = response.config.authSessionId
+    if (sid && sid !== useAuthStore.getState().auth.session?.sid) {
+      // An in-flight response can contain a revealed key from the old account.
+      throw new axios.CanceledError()
+    }
     if (response.config.acceptAuthRotation && response.data?.success === true) {
       applyAuthRotation(response.data.data)
     }
@@ -102,6 +108,14 @@ api.interceptors.response.use(
         config.authRetry = true
         const outcome = await refreshAuthentication()
         if (outcome.kind === 'authenticated') {
+          // Never replay a previous tab's operation under a new login.
+          if (
+            config.authSessionId &&
+            config.authSessionId !== outcome.bundle.session.sid
+          ) {
+            redirectToSignIn()
+            throw error
+          }
           const token = useAuthStore.getState().auth.accessToken
           if (token) {
             config.headers = {
@@ -146,6 +160,8 @@ api.interceptors.response.use(
 )
 
 api.interceptors.request.use(async (config) => {
+  const { accessToken, session } = useAuthStore.getState().auth
+  config.authSessionId = session?.sid
   if (config.singleUseAuthorization || config.headers.has('X-Security-Proof')) {
     // Refresh before spending a proof/flow, never by replaying its request.
     config.skipAuthRefresh = true
@@ -159,7 +175,6 @@ api.interceptors.request.use(async (config) => {
     }
     return config
   }
-  const accessToken = useAuthStore.getState().auth.accessToken
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`
   }
