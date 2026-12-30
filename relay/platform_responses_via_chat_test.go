@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,14 +10,17 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/model"
 	openaichannel "github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type platformChatCall struct {
@@ -101,6 +105,55 @@ func TestPlatformResponsesViaChatSendsChatCompletionsAndAnswersAsResponses(t *te
 	assert.Contains(t, recorder.Body.String(), "hello there")
 	assert.Equal(t, relayconstant.RelayModeResponses, info.RelayMode, "relay mode is restored for billing and logs")
 	assert.Equal(t, "/v1/responses", info.RequestURLPath)
+}
+
+// The Responses conversion has no route_id field: a pinned route must still reach the platform, and a key
+// that does not allow pinning keeps choosing its own route as before.
+func TestPlatformResponsesViaChatKeepsThePinnedRoute(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/tokens.db"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&model.Token{}))
+	previousDB := model.DB
+	model.DB = db
+	t.Cleanup(func() { model.DB = previousDB })
+	const policy = `{"version":2,"mode":"automatic","default_strategy":"cheapest","allowed_strategies":["cheapest"],"allow_fixed_routes":%t,"model_rules":[]}`
+	route := strings.Repeat("a", 24)
+	for index, tc := range []struct {
+		name, policy string
+		want         any
+	}{
+		{"no policy", "", route},
+		{"pinning on", fmt.Sprintf(policy, true), route},
+		{"pinning off", fmt.Sprintf(policy, false), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			token := model.Token{UserId: 7, Key: fmt.Sprintf("pinned-%d", index), RoutingPolicy: tc.policy}
+			require.NoError(t, db.Create(&token).Error)
+			server, calls := platformChatServer(t, "application/json", `{
+				"id":"chatcmpl_1","object":"chat.completion","created":1,"model":"claude-opus-5-6",
+				"choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
+				"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}
+			}`)
+			c, _, info := platformResponsesContext(false, server.URL)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"claude-opus-5-6","input":"hi","route_id":"`+route+`"}`))
+			info.UserId, info.TokenId = 7, token.Id
+			pinned, err := pinnedRouteOf(c, info)
+			require.NoError(t, err)
+			if tc.want == nil {
+				assert.Nil(t, pinned)
+			} else {
+				assert.Equal(t, mustJSON(t, tc.want), string(pinned))
+			}
+			if tc.policy != "" {
+				return // A key with a policy is only sent through the platform channel, which this fixture is not.
+			}
+			adaptor := &openaichannel.Adaptor{}
+			adaptor.Init(info)
+			_, apiErr := platformResponsesViaChat(c, info, adaptor, platformResponsesRequest(false))
+			require.Nil(t, apiErr)
+			assert.Equal(t, tc.want, (<-calls).body["route_id"])
+		})
+	}
 }
 
 func TestPlatformResponsesViaChatStreamsResponsesEvents(t *testing.T) {

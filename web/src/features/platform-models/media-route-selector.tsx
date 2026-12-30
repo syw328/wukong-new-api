@@ -36,7 +36,7 @@ export function MediaRouteSelector(props: {
       <Label htmlFor='media-api-route'>{t('Generation route')}</Label>
       <p className='text-muted-foreground text-sm'>
         {t(
-          'Keys with a saved strategy use that strategy and its backup routes, regardless of route_id. Only keys without a strategy can pin a route.'
+          'A request that sends route_id stays on that route and never switches to another. The key must have “Let requests choose a route” on, the default for new keys.'
         )}
       </p>
       {props.loading && <p role='status'>{t('Loading routes…')}</p>}

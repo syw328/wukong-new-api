@@ -180,6 +180,7 @@ func TestManagementKeyAdministersOnlyItsOwnAccount(t *testing.T) {
 	assert.Equal(t, "2100-01-01T00:00:00Z", key["expires_at"])
 	assert.Equal(t, true, key["api_edit_allowed"])
 	assert.Equal(t, "most_reliable", key["routing_strategy"], "new keys get the console's default strategy")
+	assert.Equal(t, true, key["routing_policy"].(map[string]any)["allow_fixed_routes"])
 	var saved model.Token
 	require.NoError(t, model.DB.First(&saved, id).Error)
 	assert.Equal(t, 9101, saved.UserId)
@@ -213,6 +214,20 @@ func TestManagementKeyAdministersOnlyItsOwnAccount(t *testing.T) {
 	assert.Equal(t, []string{"token.update:false", "token.delete:false", "token.create:true", "token.update:true",
 		"token.update:false", "token.update:false", "token.delete:true"}, actions,
 		"every create, update and delete is audited, including refused cross-account attempts")
+	// Left out, allow_fixed_routes keeps what the key allows: on for a new key, unchanged for a saved one.
+	strategy := func(name, extra string) string {
+		return fmt.Sprintf(`{"name":"pin-key","routing_policy":{"version":2,"mode":"automatic","default_strategy":%q,"allowed_strategies":[%q]%s}}`, name, name, extra)
+	}
+	allows := func(response *httptest.ResponseRecorder) any {
+		return decodeKeyAPI(t, response)["routing_policy"].(map[string]any)["allow_fixed_routes"]
+	}
+	pinned := fixture.call(http.MethodPost, "/v1/keys", full, strategy("cheapest", ""))
+	require.Equal(t, http.StatusCreated, pinned.Code, pinned.Body.String())
+	assert.Equal(t, true, allows(pinned))
+	pinPath := fmt.Sprintf("/v1/keys/%d", int(decodeKeyAPI(t, pinned)["id"].(float64)))
+	assert.Equal(t, false, allows(fixture.call(http.MethodPost, pinPath, full, strategy("cheapest", `,"allow_fixed_routes":false`))))
+	assert.Equal(t, false, allows(fixture.call(http.MethodPost, pinPath, full, strategy("fastest", ""))))
+	require.Equal(t, http.StatusOK, fixture.call(http.MethodDelete, pinPath, full, "").Code)
 }
 
 func TestManagedKeyRoutesComeFromTheAccountAndThePlatform(t *testing.T) {

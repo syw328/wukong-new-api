@@ -102,15 +102,15 @@ const aiManagementGuide = "# Managing this account's API keys\n\n" +
 	"Strategies: `most_reliable` (highest measured success rate), `cheapest` (lowest price for the request's exact parameters), " +
 	"`fastest` (lowest measured latency), `balanced` (weighs all three). Fallback after a failure stays on the same strategy.\n\n" +
 	"Same strategy for every model:\n\n" +
-	"```json\n{\"routing_policy\": {\"version\": 2, \"mode\": \"automatic\", \"default_strategy\": \"cheapest\", \"allowed_strategies\": [\"cheapest\"], \"allow_fixed_routes\": false, \"model_rules\": []}}\n```\n\n" +
+	"```json\n{\"routing_policy\": {\"version\": 2, \"mode\": \"automatic\", \"default_strategy\": \"cheapest\", \"allowed_strategies\": [\"cheapest\"], \"allow_fixed_routes\": true, \"model_rules\": []}}\n```\n\n" +
 	"Custom mode allows only the models and channels listed in `model_rules`. Choose at least one model.\n\n" +
-	"```json\n{\"routing_policy\": {\"version\": 2, \"mode\": \"custom\", \"default_strategy\": \"most_reliable\", \"allowed_strategies\": [\"most_reliable\"], \"allow_fixed_routes\": false,\n" +
+	"```json\n{\"routing_policy\": {\"version\": 2, \"mode\": \"custom\", \"default_strategy\": \"most_reliable\", \"allowed_strategies\": [\"most_reliable\"], \"allow_fixed_routes\": true,\n" +
 	"  \"model_rules\": [{\"model\": \"gpt-image-2\", \"route_ids\": [\"<id>\", \"<id>\"], \"route_order\": \"manual\", \"default_strategy\": \"cheapest\", \"allowed_strategies\": [\"cheapest\"]}]}}\n```\n\n" +
 	"- Take `route_ids` (1–32) from `GET /keys/available-routes?model=ID`; prefer routes with `available: true`. To pick \"the cheapest channels\" compare `startingPrice`; for \"the most stable\" compare the success statistics.\n" +
 	"- `route_order`: `manual` tries the routes in the listed order; `strategy` orders them by the rule's strategy.\n" +
 	"- Always set `allowed_strategies` to `[default_strategy]`.\n" +
 	"- Custom mode sets `model_limits` from the rules. To add a model to an already restricted key, include the updated `model_limits` in the same request.\n" +
-	"- `allow_fixed_routes: true` additionally lets callers pin one channel per request with `route_id`. Leave it `false` unless the owner asks.\n" +
+	"- `allow_fixed_routes: true` (the default for new keys) lets a request pin one channel with `route_id`; a pinned request never switches channel, and in custom mode only the listed channels can be pinned. Keep an existing key's value unless the owner asks.\n" +
 	"- Changing routing invalidates unsubmitted price quotes for that key; tasks already accepted are not affected.\n\n" +
 	"## Examples\n\n" +
 	"```bash\n" +

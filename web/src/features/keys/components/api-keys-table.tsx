@@ -58,6 +58,7 @@ import {
   ApiKeyCell,
   ModelLimitsCell,
   IpRestrictionsCell,
+  RoutingStrategyCell,
 } from './api-keys-cells'
 import { useApiKeysColumns } from './api-keys-columns'
 import { useApiKeys } from './api-keys-provider'
@@ -140,6 +141,9 @@ function ApiKeysMobileList({
         const groupCell = row
           .getAllCells()
           .find((cell) => cell.column.id === 'group')
+        const routingCell = row
+          .getAllCells()
+          .find((cell) => cell.column.id === 'routing_policy')
         const expiryCell = row
           .getAllCells()
           .find((cell) => cell.column.id === 'expired_time')
@@ -176,18 +180,27 @@ function ApiKeysMobileList({
             </div>
 
             <div className='min-w-0 space-y-3 py-1'>
-              <div className='min-w-0'>
-                {groupCell &&
-                  flexRender(
+              {groupCell && (
+                <div className='min-w-0'>
+                  {flexRender(
                     groupCell.column.columnDef.cell,
                     groupCell.getContext()
                   )}
-              </div>
+                </div>
+              )}
               <ApiKeyQuotaCell apiKey={apiKey} now={now} variant='card' />
             </div>
 
             <div className='flex flex-wrap items-center gap-x-5 gap-y-1'>
               <ModelLimitsCell apiKey={apiKey} detailsTrigger='click' />
+              {routingCell && (
+                <span className='inline-flex items-center gap-1.5 text-xs'>
+                  <span className='text-muted-foreground'>
+                    {t('Routing strategy')}
+                  </span>
+                  <RoutingStrategyCell apiKey={apiKey} />
+                </span>
+              )}
               <IpRestrictionsCell apiKey={apiKey} detailsTrigger='click' />
             </div>
 

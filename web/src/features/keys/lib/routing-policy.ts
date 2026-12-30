@@ -20,7 +20,7 @@ export function newRoutingPolicy(): KeyRoutingPolicy {
     mode: 'automatic',
     default_strategy: 'most_reliable',
     allowed_strategies: ['most_reliable'],
-    allow_fixed_routes: false,
+    allow_fixed_routes: true,
     model_rules: [],
   }
 }

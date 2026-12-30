@@ -303,7 +303,11 @@ function KeysPage() {
   )
 }
 
-async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
+async function renderKeysPage(
+  status = 1,
+  overrides: Partial<ApiKey> = {},
+  site: { groups?: string[]; platformRouting?: boolean } = {}
+) {
   let currentKey = { ...key, status, ...overrides }
   vi.mocked(api.get).mockImplementation(async (url) => {
     if (url.startsWith('/api/token/')) {
@@ -311,7 +315,11 @@ async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
         data: { success: true, data: { items: [currentKey], total: 1 } },
       }
     }
-    return { data: { success: true, data: { default: { ratio: 1 } } } }
+    const groups = (site.groups ?? ['default']).map((name) => [
+      name,
+      { ratio: 1 },
+    ])
+    return { data: { success: true, data: Object.fromEntries(groups) } }
   })
   const post = vi.spyOn(api, 'post').mockResolvedValue({
     data: { success: true, data: { key: 'fake-key-for-test-only' } },
@@ -324,7 +332,9 @@ async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  client.setQueryData(['status'], {})
+  client.setQueryData(['status'], {
+    platform_key_routing: site.platformRouting === true,
+  })
   clients.push(client)
   const root = createRootRoute()
   const auth = createRoute({ getParentRoute: () => root, id: '_authenticated' })
@@ -351,8 +361,11 @@ async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
 
 it('combines creation and last use while keeping expiry, models and IP restrictions separate', async () => {
   await renderKeysPage()
-  for (const name of ['Name', 'API Key', 'Group', 'Models', 'IP Restriction']) {
+  for (const name of ['Name', 'API Key', 'Models', 'IP Restriction']) {
     expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
+  }
+  for (const name of ['Group', 'Routing strategy']) {
+    expect(screen.queryByRole('columnheader', { name })).not.toBeInTheDocument()
   }
   expect(screen.getByRole('columnheader', { name: 'Time' })).toBeInTheDocument()
   expect(
@@ -446,6 +459,30 @@ it.each([true, false])(
   }
 )
 
+it('lists the group only when there is a choice, and the strategy in its own column', async () => {
+  const policy = {
+    version: 2 as const,
+    mode: 'automatic' as const,
+    default_strategy: 'cheapest' as const,
+    allowed_strategies: ['cheapest' as const],
+    allow_fixed_routes: true,
+    model_rules: [],
+  }
+  await renderKeysPage(
+    1,
+    { routing_policy: policy },
+    { groups: ['default', 'vip'], platformRouting: true }
+  )
+  for (const name of ['Group', 'Routing strategy']) {
+    expect(
+      await screen.findByRole('columnheader', { name })
+    ).toBeInTheDocument()
+  }
+  expect(
+    screen.getByRole('cell', { name: 'Price priority' })
+  ).toBeInTheDocument()
+})
+
 it('keeps full mobile information without group or quota section headings', async () => {
   const matchMedia = window.matchMedia
   vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
@@ -455,7 +492,11 @@ it('keeps full mobile information without group or quota section headings', asyn
   i18n.addResourceBundle('zh', 'translation', zh.translation)
   await i18n.changeLanguage('zh')
   try {
-    await renderKeysPage()
+    await renderKeysPage(
+      1,
+      {},
+      { groups: ['default', 'vip'], platformRouting: true }
+    )
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.queryByText('额度 ($)')).not.toBeInTheDocument()
     expect(screen.getByText('($)')).toBeInTheDocument()
@@ -468,7 +509,11 @@ it('keeps full mobile information without group or quota section headings', asyn
     expect(
       screen.queryByText(zh.translation['Group'], { exact: true })
     ).not.toBeInTheDocument()
-    expect(screen.getByText('default')).toBeInTheDocument()
+    expect(await screen.findByText('default')).toBeInTheDocument()
+    expect(
+      screen.getByText(zh.translation['Routing strategy'])
+    ).toBeInTheDocument()
+    expect(screen.getByText(zh.translation['Not set'])).toBeInTheDocument()
     expect(screen.getByText('1x')).toBeInTheDocument()
     expect(screen.getByText(zh.translation['Models'])).toBeInTheDocument()
     expect(

@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next'
 import { StatusBadge } from '@/components/status-badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useMediaQuery } from '@/hooks'
+import { useStatus } from '@/hooks/use-status'
 import { toIntlLocale } from '@/i18n/languages'
 import { getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay } from '@/lib/currency'
@@ -41,6 +42,7 @@ import {
   ApiKeyCell,
   IpRestrictionsCell,
   ModelLimitsCell,
+  RoutingStrategyCell,
 } from './api-keys-cells'
 import { DataTableRowActions } from './data-table-row-actions'
 
@@ -69,11 +71,15 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
   useSystemConfigStore((state) => state.config.currency)
   const { meta: currency } = getCurrencyDisplay()
   const quotaUnit = currency.kind === 'tokens' ? t('Tokens') : currency.symbol
+  const { status } = useStatus()
   const groupRatios = useGroupRatios()
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const justNowLabel = t('Just now')
-  return [
+  // One group is every key's group: the column would repeat the same word on each row.
+  const showGroup = Object.keys(groupRatios).length > 1
+  const showRouting = status?.platform_key_routing === true
+  const columns: ColumnDef<ApiKey>[] = [
     {
       id: 'select',
       header: ({ table }) => (
@@ -169,6 +175,14 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
       meta: { mobileHidden: true },
     },
     {
+      id: 'routing_policy',
+      header: t('Routing strategy'),
+      cell: ({ row }) => <RoutingStrategyCell apiKey={row.original} />,
+      enableSorting: false,
+      size: 140,
+      meta: { mobileHidden: true },
+    },
+    {
       id: 'allow_ips',
       accessorKey: 'allow_ips',
       header: t('IP Restriction'),
@@ -224,4 +238,10 @@ export function useApiKeysColumns(now: number): ColumnDef<ApiKey>[] {
       meta: { pinned: 'right' as const },
     },
   ]
+  return columns.filter(
+    (column) =>
+      ('accessorKey' in column && column.accessorKey === 'group'
+        ? showGroup
+        : true) && (column.id === 'routing_policy' ? showRouting : true)
+  )
 }

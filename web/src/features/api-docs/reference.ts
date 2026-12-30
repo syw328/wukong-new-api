@@ -156,6 +156,11 @@ export function protocolEndpoints(model: PlatformModel): Row[] {
     ['GET', '/tasks/{task_id}/artifacts', 'Read artifact download links'],
   ]
 }
+const routeField: Row = [
+  'route_id',
+  'string',
+  'Optional. Pin one route by its ID: the request never switches to another, and routing_preference cannot be sent with it. The key must have “Let requests choose a route” on.',
+]
 export function requestFields(model: PlatformModel): Row[] {
   const common: Row[] = [
     ['model', 'string', 'Required. Use the exact model ID shown above.'],
@@ -169,6 +174,7 @@ export function requestFields(model: PlatformModel): Row[] {
         'Required. Conversation messages with role and content.',
       ],
       ['stream', 'boolean', 'Optional. Set true to receive SSE events.'],
+      routeField,
     ]
   }
   return [
@@ -187,15 +193,7 @@ export function requestFields(model: PlatformModel): Row[] {
       'object',
       'Model parameters listed below. Selected routes may have different fields and defaults.',
     ],
-    ...(model.category === 'tool'
-      ? []
-      : ([
-          [
-            'route_id',
-            'string',
-            'Optional. A key with a saved strategy ignores route_id. Keys without a strategy can use it to pin a route.',
-          ],
-        ] as Row[])),
+    ...(model.category === 'tool' ? [] : ([routeField] as Row[])),
     [
       'authorization_token',
       'string',

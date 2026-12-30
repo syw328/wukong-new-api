@@ -1,13 +1,7 @@
 // Copyright (C) 2026 QuantumNous and contributors. AGPL-3.0-or-later.
-import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Switch } from '@/components/ui/switch'
@@ -38,39 +32,6 @@ export function StrategySelect(props: {
         </NativeSelectOption>
       ))}
     </NativeSelect>
-  )
-}
-export function RoutingAdvanced(props: {
-  policy: KeyRoutingPolicy
-  onChange: (policy: KeyRoutingPolicy) => void
-}) {
-  const { t } = useTranslation()
-  return (
-    <Collapsible className='rounded-xl border p-4'>
-      <CollapsibleTrigger className='flex w-full items-center justify-between text-left text-sm font-medium'>
-        {t('Advanced routing permissions')}
-        <ChevronDown className='text-muted-foreground size-4' />
-      </CollapsibleTrigger>
-      <CollapsibleContent className='space-y-4 pt-4'>
-        <Label className='flex items-center justify-between gap-4'>
-          {t('Allow native fixed-protocol requests')}
-          <Switch
-            checked={props.policy.allow_fixed_routes}
-            onCheckedChange={(checked) =>
-              props.onChange({
-                ...props.policy,
-                allow_fixed_routes: checked,
-              })
-            }
-          />
-        </Label>
-        <p className='text-muted-foreground text-xs'>
-          {t(
-            'Codex uses an eligible route without this permission. Enable it to accept an explicit route ID or legacy media requests.'
-          )}
-        </p>
-      </CollapsibleContent>
-    </Collapsible>
   )
 }
 export function ModelRoutingRule(props: {

@@ -148,34 +148,34 @@ export function ModelLimitsCell(props: ApiKeyRestrictionProps) {
     : []
 
   return (
-    <div className='flex flex-col gap-1'>
-      <ApiKeyRestrictionCell
-        items={models}
-        label={t('{{count}} models', { count: models.length })}
-        title={t('Models')}
-        emptyLabel={
-          props.apiKey.model_limits_enabled
-            ? t('No models allowed')
-            : t('Unlimited')
-        }
-        detailsTrigger={props.detailsTrigger}
-      />
-      {props.apiKey.routing_policy && (
-        <span className='text-muted-foreground text-xs'>
-          {t(
-            props.apiKey.routing_policy.mode === 'custom'
-              ? 'Custom routes'
-              : ROUTING_STRATEGY_LABELS[
-                  props.apiKey.routing_policy.default_strategy
-                ]
-          )}{' '}
-          ·{' '}
-          {t('{{count}} model strategy rules', {
-            count: props.apiKey.routing_policy.model_rules.length,
-          })}
-        </span>
+    <ApiKeyRestrictionCell
+      items={models}
+      label={t('{{count}} models', { count: models.length })}
+      title={t('Models')}
+      emptyLabel={
+        props.apiKey.model_limits_enabled
+          ? t('No models allowed')
+          : t('Unlimited')
+      }
+      detailsTrigger={props.detailsTrigger}
+    />
+  )
+}
+
+export function RoutingStrategyCell(props: { apiKey: ApiKey }) {
+  const { t } = useTranslation()
+  const policy = props.apiKey.routing_policy
+  if (!policy) {
+    return <span className='text-muted-foreground text-xs'>{t('Not set')}</span>
+  }
+  return (
+    <span className='text-xs'>
+      {t(
+        policy.mode === 'custom'
+          ? 'Custom routes'
+          : ROUTING_STRATEGY_LABELS[policy.default_strategy]
       )}
-    </div>
+    </span>
   )
 }
 

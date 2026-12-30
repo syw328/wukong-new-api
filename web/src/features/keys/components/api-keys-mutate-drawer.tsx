@@ -93,7 +93,6 @@ import {
 import { ApiKeyRoutingEditor } from './api-key-routing-editor'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
-import { RoutingAdvanced } from './key-routing-settings'
 
 type ApiKeyMutateDrawerProps = {
   open: boolean
@@ -294,6 +293,8 @@ export function ApiKeysMutateDrawer({
     isUpdate && currentRow ? `update:${currentRow.id}` : createTarget
   const isFormInitialized = initializedTarget === formTarget
   const selectedGroup = form.watch('group')
+  // With a single group there is nothing to choose; the platform's own route groups are picked under the routing strategy.
+  const showGroup = groups.length > 1 || selectedGroup === 'auto'
 
   // Correct group after groups load: if the form value is not in available groups, fall back
   useEffect(() => {
@@ -451,35 +452,37 @@ export function ApiKeysMutateDrawer({
                 )}
               />
 
-              <FormField
-                control={form.control}
-                name='group'
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t('Group')}</FormLabel>
-                    <FormControl>
-                      <ApiKeyGroupCombobox
-                        options={groups}
-                        value={field.value}
-                        onValueChange={(group) => {
-                          field.onChange(group)
-                          if (group === 'auto') {
-                            form.setValue('cross_group_retry', true, {
+              {showGroup && (
+                <FormField
+                  control={form.control}
+                  name='group'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Group')}</FormLabel>
+                      <FormControl>
+                        <ApiKeyGroupCombobox
+                          options={groups}
+                          value={field.value}
+                          onValueChange={(group) => {
+                            field.onChange(group)
+                            if (group === 'auto') {
+                              form.setValue('cross_group_retry', true, {
+                                shouldDirty: true,
+                              })
+                              return
+                            }
+                            form.setValue('cross_group_retry', false, {
                               shouldDirty: true,
                             })
-                            return
-                          }
-                          form.setValue('cross_group_retry', false, {
-                            shouldDirty: true,
-                          })
-                        }}
-                        placeholder={t('Select a group')}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+                          }}
+                          placeholder={t('Select a group')}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
 
               {selectedGroup === 'auto' && (
                 <FormField
@@ -690,7 +693,9 @@ export function ApiKeysMutateDrawer({
                         {t('Unlimited Quota')}
                       </FormLabel>
                       <FormDescription className='text-xs'>
-                        {t('Enable unlimited quota for this API key')}
+                        {t(
+                          'No separate limit: usage is paid from your account balance'
+                        )}
                       </FormDescription>
                     </div>
                     <FormControl>
@@ -760,16 +765,6 @@ export function ApiKeysMutateDrawer({
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                   <div className='flex flex-col gap-4 pt-2'>
-                    {policy && policy.mode !== 'custom' && (
-                      <RoutingAdvanced
-                        policy={policy}
-                        onChange={(next) =>
-                          form.setValue('routing_policy', next, {
-                            shouldDirty: true,
-                          })
-                        }
-                      />
-                    )}
                     <FormField
                       control={form.control}
                       name='allow_ips'
@@ -788,11 +783,6 @@ export function ApiKeysMutateDrawer({
                               rows={3}
                             />
                           </FormControl>
-                          <FormDescription>
-                            {t(
-                              'Do not over-trust this feature. IP may be spoofed. Please use with nginx, CDN and other gateways.'
-                            )}
-                          </FormDescription>
                           <FormMessage />
                         </FormItem>
                       )}
@@ -839,7 +829,9 @@ export function ApiKeysMutateDrawer({
             disabled={!isFormInitialized || isSubmitting}
             className='w-full sm:w-auto'
           >
-            {isSubmitting ? t('Saving...') : t('Save changes')}
+            {isSubmitting
+              ? t('Saving...')
+              : t(isUpdate ? 'Save changes' : 'Create API Key')}
           </Button>
         </SheetFooter>
       </SheetContent>

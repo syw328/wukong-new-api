@@ -88,6 +88,19 @@ func CheckKeyRoutingTarget(userID, tokenID int, platform bool) error {
 	return nil
 }
 
+// KeyMayPinRoute reports whether a request made with this key may name its own route.
+func KeyMayPinRoute(userID, tokenID int) (bool, error) {
+	token, err := model.GetTokenByIds(tokenID, userID)
+	if err != nil {
+		return false, err
+	}
+	policy, err := token.GetRoutingPolicy()
+	if err != nil {
+		return false, err
+	}
+	return policy == nil || policy.AllowFixedRoutes, nil
+}
+
 func PlatformKeyRoutingEnabled() bool {
 	return strings.TrimSpace(os.Getenv("PLATFORM_RELAY_SECRET")) != ""
 }

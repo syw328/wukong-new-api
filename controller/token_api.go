@@ -249,8 +249,13 @@ func applyKeyAPIFields(token *model.Token, fields map[string]json.RawMessage) (s
 	}
 	if raw, ok := fields["routing_policy"]; ok {
 		var policy *model.TokenRoutingPolicy
-		if !isJSONNull(raw) && common.Unmarshal(raw, &policy) != nil {
-			return "routing_policy", "routing_policy must be null or a routing policy object"
+		if !isJSONNull(raw) {
+			// Left out, allow_fixed_routes keeps what the key allows now; a key without a policy may pin any route.
+			current, err := token.GetRoutingPolicy()
+			policy = &model.TokenRoutingPolicy{AllowFixedRoutes: err == nil && (current == nil || current.AllowFixedRoutes)}
+			if common.Unmarshal(raw, policy) != nil {
+				return "routing_policy", "routing_policy must be null or a routing policy object"
+			}
 		}
 		if err := token.SetRoutingPolicy(policy); err != nil {
 			return "routing_policy", err.Error()
@@ -452,9 +457,9 @@ func CreateManagedKey(c *gin.Context) {
 	now := common.GetTimestamp()
 	token := &model.Token{UserId: c.GetInt("id"), Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now,
 		ExpiredTime: -1, UnlimitedQuota: true}
-	// Same default as the console's new-key drawer: one automatic reliability-first strategy.
+	// Same default as the console's new-key drawer: one automatic reliability-first strategy; a request may pin a route.
 	if _, set := fields["routing_policy"]; !set && service.PlatformKeyRoutingEnabled() {
-		fields["routing_policy"] = json.RawMessage(`{"version":2,"mode":"automatic","default_strategy":"most_reliable","allowed_strategies":["most_reliable"],"allow_fixed_routes":false,"model_rules":[]}`)
+		fields["routing_policy"] = json.RawMessage(`{"version":2,"mode":"automatic","default_strategy":"most_reliable","allowed_strategies":["most_reliable"],"allow_fixed_routes":true,"model_rules":[]}`)
 	}
 	if field, message := applyKeyAPIFields(token, fields); field != "" {
 		abortKeyAPIField(c, "invalid_request_error", message, field)

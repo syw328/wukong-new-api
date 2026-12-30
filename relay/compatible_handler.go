@@ -39,9 +39,10 @@ func TextHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *types
 	if request.WebSearchOptions != nil {
 		c.Set("chat_completion_web_search_context_size", request.WebSearchOptions.SearchContextSize)
 	}
-	// This is a platform routing control, never a vendor inference parameter.
+	// These are platform routing controls, never vendor inference parameters.
 	if !channel.PlatformRelayChannel(info) {
 		request.RoutingPreference = nil
+		request.RouteID = nil
 	}
 
 	err = helper.ModelMappedHelper(c, info, request)

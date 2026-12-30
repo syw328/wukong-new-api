@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
@@ -147,6 +148,18 @@ func PlatformImagesCompatibility(router http.Handler) gin.HandlerFunc {
 				bridge.fail(c, 503, "platform_unavailable", "The platform image service is not configured", "")
 				return
 			}
+			if input["route_id"] != nil {
+				// The native API falls back to the key's own strategy when pinning is off; refuse here instead of ignoring the field.
+				allowed, err := service.KeyMayPinRoute(c.GetInt("id"), c.GetInt("token_id"))
+				if err != nil {
+					bridge.fail(c, 503, "key_unavailable", "Unable to read this key's routing settings", "")
+					return
+				}
+				if !allowed {
+					bridge.fail(c, 403, "key_routing_forbidden", i18n.T(c, i18n.MsgKeyRoutePinningOff), "")
+					return
+				}
+			}
 			catalog, err := bridge.call(http.MethodGet, "/api/platform-catalog", nil, "", "", 8<<20)
 			if err != nil {
 				bridge.fail(c, 502, "catalog_unavailable", "Unable to read the image catalog", "")
@@ -200,6 +213,9 @@ func PlatformImagesCompatibility(router http.Handler) gin.HandlerFunc {
 			native := map[string]any{"model": name, "prompt": input["prompt"], "params": params}
 			if strategy, present := input["routing_preference"]; present {
 				native["routing_preference"] = strategy
+			}
+			if input["route_id"] != nil {
+				native["route_id"] = input["route_id"]
 			}
 			quote, err := bridge.call(http.MethodPost, "/v1/media/quotes", native, "", "", 1<<20)
 			if err != nil {

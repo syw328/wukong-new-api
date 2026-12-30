@@ -62,80 +62,7 @@ export function ProtocolReference(props: {
         </p>
       </section>
       {!props.model && <ProtocolGuides models={props.models || []} />}
-      <section className='space-y-4' aria-label={t('Query credit balance')}>
-        <h2 className='text-xl font-semibold'>{t('Query credit balance')}</h2>
-        <p className='text-muted-foreground text-sm leading-6'>
-          {t(balanceGuidance)}
-        </p>
-        <div className='overflow-hidden rounded-xl border'>
-          <div className='bg-muted/30 flex items-center justify-between border-b px-4 py-2'>
-            <span className='text-sm'>GET /balance</span>
-            <CopyButton
-              value={balanceRequest(base)}
-              aria-label={t('Copy balance request')}
-              size='sm'
-            />
-          </div>
-          <pre className='overflow-auto p-4 text-xs leading-6'>
-            <code>{balanceRequest(base)}</code>
-          </pre>
-        </div>
-        <pre className='bg-muted/20 overflow-auto rounded-xl border p-4 text-xs leading-6'>
-          <code>{JSON.stringify(balanceResponse, null, 2)}</code>
-        </pre>
-      </section>
-      <section className='space-y-4' aria-label={t('Recharge by API')}>
-        <h2 className='text-xl font-semibold'>{t('Recharge by API')}</h2>
-        <p className='text-muted-foreground text-sm leading-6'>
-          {t(rechargeOptionsGuidance)}
-        </p>
-        <p className='text-muted-foreground text-sm leading-6'>
-          {t(rechargeGuidance)}
-        </p>
-        <p className='text-muted-foreground text-sm leading-6'>
-          {t(rechargeRecovery)}
-        </p>
-        {[
-          {
-            title: 'GET /recharge/options',
-            code: rechargeOptionsRequest(base),
-            label: 'Copy recharge options request',
-          },
-          {
-            title: 'POST /recharge/orders',
-            code: rechargeRequest(base),
-            label: 'Copy recharge request',
-          },
-          {
-            title: 'GET /recharge/orders/{id}',
-            code: rechargeQuery(base),
-            label: 'Copy recharge query',
-          },
-        ].map((example) => (
-          <div
-            key={example.title}
-            className='overflow-hidden rounded-xl border'
-          >
-            <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2'>
-              <span className='text-sm break-all'>{example.title}</span>
-              <CopyButton
-                value={example.code}
-                aria-label={t(example.label)}
-                size='sm'
-              />
-            </div>
-            <pre className='overflow-auto p-4 text-xs leading-6'>
-              <code>{example.code}</code>
-            </pre>
-          </div>
-        ))}
-        <pre className='bg-muted/20 overflow-auto rounded-xl border p-4 text-xs leading-6'>
-          <code>{JSON.stringify(rechargeOptionsResponse, null, 2)}</code>
-        </pre>
-        <pre className='bg-muted/20 overflow-auto rounded-xl border p-4 text-xs leading-6'>
-          <code>{JSON.stringify(rechargeResponse, null, 2)}</code>
-        </pre>
-      </section>
+      {!props.model && <AccountReference />}
       {!props.model && <NativeReference />}
       {!props.model && (
         <section className='space-y-4'>
@@ -255,6 +182,90 @@ export function ProtocolReference(props: {
           </section>
         </>
       )}
+    </div>
+  )
+}
+
+/** Balance and recharge: before the self-service sections on the quick start, last on a model page. */
+export function AccountReference() {
+  const { t } = useTranslation()
+  const base = `${portalPublicApiOrigin()}/v1`
+  return (
+    <div className='space-y-8'>
+      <section className='space-y-4' aria-label={t('Query credit balance')}>
+        <h2 className='text-xl font-semibold'>{t('Query credit balance')}</h2>
+        <p className='text-muted-foreground text-sm leading-6'>
+          {t(balanceGuidance)}
+        </p>
+        <div className='overflow-hidden rounded-xl border'>
+          <div className='bg-muted/30 flex items-center justify-between border-b px-4 py-2'>
+            <span className='text-sm'>GET /balance</span>
+            <CopyButton
+              value={balanceRequest(base)}
+              aria-label={t('Copy balance request')}
+              size='sm'
+            />
+          </div>
+          <pre className='overflow-auto p-4 text-xs leading-6'>
+            <code>{balanceRequest(base)}</code>
+          </pre>
+        </div>
+        <pre className='bg-muted/20 overflow-auto rounded-xl border p-4 text-xs leading-6'>
+          <code>{JSON.stringify(balanceResponse, null, 2)}</code>
+        </pre>
+      </section>
+      <section className='space-y-4' aria-label={t('Recharge by API')}>
+        <h2 className='text-xl font-semibold'>{t('Recharge by API')}</h2>
+        <p className='text-muted-foreground text-sm leading-6'>
+          {t(rechargeOptionsGuidance)}
+        </p>
+        <p className='text-muted-foreground text-sm leading-6'>
+          {t(rechargeGuidance)}
+        </p>
+        <p className='text-muted-foreground text-sm leading-6'>
+          {t(rechargeRecovery)}
+        </p>
+        {[
+          {
+            title: 'GET /recharge/options',
+            code: rechargeOptionsRequest(base),
+            label: 'Copy recharge options request',
+          },
+          {
+            title: 'POST /recharge/orders',
+            code: rechargeRequest(base),
+            label: 'Copy recharge request',
+          },
+          {
+            title: 'GET /recharge/orders/{id}',
+            code: rechargeQuery(base),
+            label: 'Copy recharge query',
+          },
+        ].map((example) => (
+          <div
+            key={example.title}
+            className='overflow-hidden rounded-xl border'
+          >
+            <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2'>
+              <span className='text-sm break-all'>{example.title}</span>
+              <CopyButton
+                value={example.code}
+                aria-label={t(example.label)}
+                size='sm'
+              />
+            </div>
+            <pre className='overflow-auto p-4 text-xs leading-6'>
+              <code>{example.code}</code>
+            </pre>
+          </div>
+        ))}
+        <pre className='bg-muted/20 overflow-auto rounded-xl border p-4 text-xs leading-6'>
+          <code>{JSON.stringify(rechargeOptionsResponse, null, 2)}</code>
+        </pre>
+        <pre className='bg-muted/20 overflow-auto rounded-xl border p-4 text-xs leading-6'>
+          <code>{JSON.stringify(rechargeResponse, null, 2)}</code>
+        </pre>
+      </section>
     </div>
   )
 }

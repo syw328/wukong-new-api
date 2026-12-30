@@ -24,8 +24,11 @@ import { Dialog } from '@/components/dialog'
 import {
   SideDrawerSection,
   SideDrawerSectionHeader,
+  sideDrawerSwitchItemClassName,
 } from '@/components/drawer-layout'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 
 import { ROUTING_STRATEGY_LABELS as labels } from '../constants'
 import type { ApiKeyFormValues } from '../lib/api-key-form'
@@ -38,7 +41,7 @@ import {
 } from '../lib/routing-policy'
 import type { KeyRoutingPolicy, RoutingStrategy } from '../types'
 import { KeyRoutePicker } from './key-route-picker'
-import { ModelRoutingRule, RoutingAdvanced } from './key-routing-settings'
+import { ModelRoutingRule } from './key-routing-settings'
 
 import '@/styles/platform-market.css'
 import '@/styles/key-routing.css'
@@ -146,6 +149,31 @@ export function ApiKeyRoutingEditor(props: {
           ))}
         </div>
       )}
+      {policy && (
+        <div className={sideDrawerSwitchItemClassName()}>
+          <div className='flex flex-col gap-0.5'>
+            <Label htmlFor='key-allow-pinned-routes' className='text-sm'>
+              {t('Let requests choose a route')}
+            </Label>
+            <p className='text-muted-foreground text-xs'>
+              {t(
+                'A request that sends route_id stays on that route and never switches to another.'
+              )}
+            </p>
+          </div>
+          <Switch
+            id='key-allow-pinned-routes'
+            checked={policy.allow_fixed_routes}
+            onCheckedChange={(checked) =>
+              props.form.setValue(
+                'routing_policy',
+                { ...policy, allow_fixed_routes: checked },
+                { shouldDirty: true }
+              )
+            }
+          />
+        </div>
+      )}
       <Dialog
         open={open}
         onOpenChange={setOpen}
@@ -205,21 +233,16 @@ export function ApiKeyRoutingEditor(props: {
             }}
           />
         ) : (
-          <>
-            <div className='grid gap-4 lg:grid-cols-2'>
-              {selected.map((model) => (
-                <ModelRoutingRule
-                  key={model}
-                  model={model}
-                  policy={draft}
-                  onChange={setDraft}
-                />
-              ))}
-            </div>
-            <div className='mt-5'>
-              <RoutingAdvanced policy={draft} onChange={setDraft} />
-            </div>
-          </>
+          <div className='grid gap-4 lg:grid-cols-2'>
+            {selected.map((model) => (
+              <ModelRoutingRule
+                key={model}
+                model={model}
+                policy={draft}
+                onChange={setDraft}
+              />
+            ))}
+          </div>
         )}
         <p className='text-muted-foreground mt-4 text-xs'>
           {t(

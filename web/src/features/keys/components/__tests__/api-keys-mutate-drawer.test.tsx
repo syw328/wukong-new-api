@@ -200,7 +200,7 @@ async function renderCreateDrawer(
   )
   await waitFor(
     () => {
-      const saveButton = findButton('Save changes', false)
+      const saveButton = findButton('Create API Key', false)
       expect(saveButton).toBeEnabled()
     },
     { timeout: 1500 }
@@ -293,7 +293,7 @@ describe('API keys mutate drawer Auto group integration', () => {
 
     changeInput(getControlByLabel('Name'), 'batch')
     changeInput(getControlByLabel('Quantity'), '2')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create API Key', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(2))
 
     expect(createdPayloads.length).toBe(2)
@@ -341,7 +341,7 @@ describe('API keys mutate drawer Auto group integration', () => {
     expect(findButton('Restore global Auto', true).disabled).toBe(false)
 
     changeInput(getControlByLabel('Name'), 'custom')
-    fireEvent.click(findButton('Save changes', true))
+    fireEvent.click(findButton('Create API Key', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.auto_groups).toEqual(['vip'])
   })
@@ -352,7 +352,7 @@ test('API config edits stay off for a new key until the owner turns them on', as
   installApiFixtures(payloads)
   await renderCreateDrawer()
   changeInput(getControlByLabel('Name'), 'locked-key')
-  fireEvent.click(findButton('Save changes', true))
+  fireEvent.click(findButton('Create API Key', true))
   await waitFor(() => expect(payloads).toHaveLength(1))
   expect(payloads[0]?.allow_api_edit).toBe(false)
 
@@ -362,7 +362,7 @@ test('API config edits stay off for a new key until the owner turns them on', as
   })
   expect(toggle).toHaveAttribute('aria-checked', 'false')
   fireEvent.click(toggle)
-  fireEvent.click(findButton('Save changes', true))
+  fireEvent.click(findButton('Create API Key', true))
   await waitFor(() => expect(payloads).toHaveLength(2))
   expect(payloads[1]?.allow_api_edit).toBe(true)
 })
@@ -393,24 +393,28 @@ test('a chosen Key strategy applies to all models without caller strategy overri
   await renderCreateDrawer()
   fireEvent.click(screen.getByRole('button', { name: /Balanced priority/ }))
   expect(screen.queryByText('Configure models and routes')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: /Advanced Settings/ }))
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Advanced routing permissions' })
-  )
-  expect(
-    screen.queryByRole('switch', { name: 'Allow callers to switch strategy' })
-  ).toBeNull()
-  expect(
-    screen.queryByRole('switch', { name: 'Allow fixed-route requests' })
-  ).toBeNull()
+  const pin = screen.getByRole('switch', {
+    name: 'Let requests choose a route',
+  })
+  expect(pin).toHaveAttribute('aria-checked', 'true')
   changeInput(getControlByLabel('Name'), 'balanced-key')
-  fireEvent.click(findButton('Save changes', true))
+  fireEvent.click(findButton('Create API Key', true))
   await waitFor(() => expect(payloads).toHaveLength(1))
   expect(payloads[0]?.routing_policy).toMatchObject({
     mode: 'automatic',
     default_strategy: 'balanced',
     allowed_strategies: ['balanced'],
+    allow_fixed_routes: true,
     model_rules: [],
+  })
+  fireEvent.click(pin)
+  // Changing the strategy afterwards keeps the owner's choice about pinned routes.
+  fireEvent.click(screen.getByRole('button', { name: /Price priority/ }))
+  fireEvent.click(findButton('Create API Key', true))
+  await waitFor(() => expect(payloads).toHaveLength(2))
+  expect(payloads[1]?.routing_policy).toMatchObject({
+    default_strategy: 'cheapest',
+    allow_fixed_routes: false,
   })
 })
 
@@ -447,7 +451,7 @@ test('custom route selection requires routes and saves exact manual order only w
   )
   expect(createdPayloads).toHaveLength(0)
   changeInput(getControlByLabel('Name'), 'routed-media')
-  fireEvent.click(findButton('Save changes', true))
+  fireEvent.click(findButton('Create API Key', true))
   await waitFor(() => expect(createdPayloads).toHaveLength(1))
   expect(createdPayloads[0]).toMatchObject({
     model_limits_enabled: true,
@@ -455,7 +459,7 @@ test('custom route selection requires routes and saves exact manual order only w
     routing_policy: {
       version: 2,
       mode: 'custom',
-      allow_fixed_routes: false,
+      allow_fixed_routes: true,
       model_rules: [
         {
           model: 'gpt-image-2',
@@ -487,7 +491,7 @@ test('reopening custom routes keeps the selection and switching to automatic cle
     await screen.findByRole('button', { name: /Balanced priority/ })
   )
   changeInput(getControlByLabel('Name'), 'automatic')
-  fireEvent.click(findButton('Save changes', true))
+  fireEvent.click(findButton('Create API Key', true))
   await waitFor(() => expect(payloads).toHaveLength(1))
   expect(payloads[0]).toMatchObject({
     model_limits_enabled: false,
@@ -544,7 +548,7 @@ test('a route preset from the price page restricts the key to that model', async
   )
   expect(screen.getByText('gpt-image-2')).toBeVisible()
   changeInput(getControlByLabel('Name'), 'route-b-key')
-  fireEvent.click(findButton('Save changes', true))
+  fireEvent.click(findButton('Create API Key', true))
   await waitFor(() => expect(createdPayloads).toHaveLength(1))
   expect(createdPayloads[0]).toMatchObject({
     name: 'route-b-key',

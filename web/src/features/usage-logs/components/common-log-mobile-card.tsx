@@ -105,7 +105,7 @@ export function CommonLogMobileCard<TData>(props: {
       sensitive: true,
     },
     token: {
-      label: t('Token'),
+      label: t('API Key'),
       value: log.token_name,
       visible: displayable && props.cells.has('token_name') && !!log.token_name,
       sensitive: true,

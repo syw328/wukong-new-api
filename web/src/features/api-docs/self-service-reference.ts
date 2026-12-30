@@ -144,7 +144,7 @@ const keyView = {
     mode: 'automatic',
     default_strategy: 'balanced',
     allowed_strategies: ['balanced'],
-    allow_fixed_routes: false,
+    allow_fixed_routes: true,
     model_rules: [],
   },
   model_limits: ['MODEL_ID'],
@@ -175,7 +175,7 @@ function keySection(base: string): ReferenceSection {
     ],
     code: [
       `curl --fail-with-body "${base}/key" \\\n  ${auth}`,
-      `curl --fail-with-body "${base}/key" \\\n  ${auth} \\\n  ${json} \\\n  -d '{"name":"nightly-batch","routing_policy":{"version":2,"mode":"automatic","default_strategy":"cheapest","allowed_strategies":["cheapest"],"allow_fixed_routes":false,"model_rules":[]}}'`,
+      `curl --fail-with-body "${base}/key" \\\n  ${auth} \\\n  ${json} \\\n  -d '{"name":"nightly-batch","routing_policy":{"version":2,"mode":"automatic","default_strategy":"cheapest","allowed_strategies":["cheapest"],"allow_fixed_routes":true,"model_rules":[]}}'`,
     ].join('\n\n'),
     copyLabel: 'Copy key request',
     response: keyView,

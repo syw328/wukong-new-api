@@ -12,7 +12,10 @@ import {
   TableCell,
 } from '@/components/ui/table'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
-import { ProtocolReference } from '@/features/api-docs/protocol-reference'
+import {
+  AccountReference,
+  ProtocolReference,
+} from '@/features/api-docs/protocol-reference'
 import { modelDocument } from '@/features/api-docs/reference'
 import { portalPublicApiOrigin } from '@/lib/portal-runtime'
 
@@ -175,6 +178,7 @@ export function ModelApi(props: {
           </TableBody>
         </Table>
       </section>
+      {props.documentMode && <AccountReference />}
     </div>
   )
 }

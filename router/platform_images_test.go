@@ -630,6 +630,32 @@ func TestCustomMediaKeyRejectsUnselectedModelsBeforeDispatch(t *testing.T) {
 	assert.Contains(t, receipt.Body.String(), task.TaskID)
 }
 
+func TestPlatformImagesPinTheRequestedRouteOnlyWhenTheKeyAllowsIt(t *testing.T) {
+	fixture := newPlatformImageTest(t)
+	key, err := model.GetTokenByKey("imagesalice", true)
+	require.NoError(t, err)
+	route := strings.Repeat("a", 24)
+	body := `{"model":"gpt-image-2","prompt":"fixture","route_id":"` + route + `"}`
+	policy := func(allow bool) string {
+		return fmt.Sprintf(`{"version":2,"mode":"automatic","default_strategy":"cheapest","allowed_strategies":["cheapest"],"allow_fixed_routes":%t,"model_rules":[]}`, allow)
+	}
+	require.NoError(t, model.DB.Model(key).Update("routing_policy", policy(false)).Error)
+	rejected := fixture.mediaCall(http.MethodPost, "/v1/images/generations", "imagesalice", "pin-refused", body)
+	require.Equal(t, http.StatusForbidden, rejected.Code, rejected.Body.String())
+	assert.Contains(t, rejected.Body.String(), "key_routing_forbidden")
+	assert.Contains(t, rejected.Body.String(), "未开启「允许调用时指定线路」")
+	assert.Zero(t, fixture.quotes, "a refused pin never reaches pricing")
+	// A key saved without a policy and a key that allows pinning both carry the route through quote and creation.
+	for index, saved := range []string{"", policy(true)} {
+		require.NoError(t, model.DB.Model(key).Update("routing_policy", saved).Error)
+		status, _, raw := fixture.generate(t, body, fmt.Sprintf("pin-accepted-%d", index), "imagesalice")
+		require.Equal(t, http.StatusOK, status, string(raw))
+		assert.Equal(t, route, fixture.quoted["route_id"])
+		assert.Equal(t, route, fixture.requests["gpt-image-2"]["route_id"])
+	}
+	assert.Equal(t, 2, fixture.submissions)
+}
+
 func TestPlatformMediaTaskReturnsSettledCharge(t *testing.T) {
 	fixture := newPlatformImageTest(t)
 	const endpoint = "/v1/media/generations"

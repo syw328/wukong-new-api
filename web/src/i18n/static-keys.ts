@@ -880,7 +880,6 @@ export const STATIC_I18N_KEYS = [
   'Not shown',
   'Apply configuration, then save the key to activate changes.',
   // Model route configuration.
-  'Advanced routing permissions',
   'Allow model {{name}}',
   'Apply configuration',
   'Balance success rate, price and speed across available routes.',

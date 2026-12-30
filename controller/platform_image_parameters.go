@@ -75,7 +75,7 @@ func platformImageParameters(input map[string]any, model platformImageModel) (ma
 			name = "images"
 		}
 		switch name {
-		case "model", "prompt", "n", "response_format", "size", "quality", "user", "routing_preference":
+		case "model", "prompt", "n", "response_format", "size", "quality", "user", "routing_preference", "route_id":
 		case "stream":
 			if value != false {
 				return nil, "", fmt.Errorf("Streaming images are not supported by this endpoint")

@@ -18,7 +18,30 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
 )
+
+// pinnedRouteOf reads the caller's route_id, which the Responses conversion has no field for. A key that
+// does not allow pinning keeps its own routing here, as it always has.
+func pinnedRouteOf(c *gin.Context, info *relaycommon.RelayInfo) (json.RawMessage, error) {
+	storage, err := common.GetBodyStorage(c)
+	if err != nil {
+		return nil, err
+	}
+	body, err := storage.Bytes()
+	if err != nil {
+		return nil, err
+	}
+	routeID := gjson.GetBytes(body, "route_id")
+	if !routeID.Exists() || routeID.Type == gjson.Null {
+		return nil, nil
+	}
+	allowed, err := service.KeyMayPinRoute(info.UserId, info.TokenId)
+	if err != nil || !allowed {
+		return nil, err
+	}
+	return json.RawMessage(routeID.Raw), nil
+}
 
 // platformResponsesViaChat converts ordinary Responses requests and replies when
 // the selected route only speaks Chat Completions. Codex turns stay native.
@@ -33,6 +56,9 @@ func platformResponsesViaChat(c *gin.Context, info *relaycommon.RelayInfo, adapt
 	}
 	if info.IsStream {
 		chatRequest.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
+	}
+	if chatRequest.RouteID, err = pinnedRouteOf(c, info); err != nil {
+		return nil, types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusServiceUnavailable, types.ErrOptionWithSkipRetry())
 	}
 
 	savedRelayMode, savedRequestURLPath := info.RelayMode, info.RequestURLPath

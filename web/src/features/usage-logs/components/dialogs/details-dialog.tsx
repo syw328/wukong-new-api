@@ -700,7 +700,7 @@ export function DetailsDialog(props: DetailsDialogProps) {
           )}
 
           {props.log.token_name && (
-            <DetailRow label={t('Token')} value={props.log.token_name} mono />
+            <DetailRow label={t('API Key')} value={props.log.token_name} mono />
           )}
 
           {(props.log.group || other?.group) && (

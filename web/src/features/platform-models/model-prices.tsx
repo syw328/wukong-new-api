@@ -587,7 +587,7 @@ function RouteCard(props: {
               type={props.type}
               onChange={props.onChange}
             />
-            {props.type !== 'chat' && route.parameters && (
+            {(props.type === 'chat' || route.parameters) && (
               <div className='route-id'>
                 <code>route_id: {route.id}</code>
                 <CopyButton
