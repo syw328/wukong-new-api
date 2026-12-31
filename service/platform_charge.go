@@ -18,8 +18,8 @@ import (
 )
 
 // The local price list is the visitor's: a customer of an agent, or a call that ended on another route, is charged
-// differently by the platform. The platform settles as the answer ends, so the first read usually has the receipt.
-var platformChargeDelays = []time.Duration{300 * time.Millisecond, time.Second, 4 * time.Second, 15 * time.Second, time.Minute}
+// differently by the platform. Let the asynchronous receipt land before reading. Keep the second and later deadlines unchanged.
+var platformChargeDelays = []time.Duration{time.Second, 300 * time.Millisecond, 4 * time.Second, 15 * time.Second, time.Minute}
 
 type platformChargeRequest struct {
 	url      string

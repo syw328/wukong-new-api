@@ -70,6 +70,7 @@ type platformImageTest struct {
 	png            []byte
 	fail           bool
 	catalogDown    bool
+	immediate      bool
 	rejectQuote    string
 	awaitingReview bool
 	cancelRead     context.CancelFunc
@@ -167,6 +168,10 @@ func newPlatformImageTest(t *testing.T) *platformImageTest {
 			assert.Equal(t, .4, input["authorization_max"])
 			assert.Equal(t, "signed-fixture-quote", input["authorization_token"])
 			assert.Equal(t, "fixture-book", input["confirmed_price_book_id"])
+			if fixture.immediate {
+				_, _ = fmt.Fprintf(w, `{"id":"act_%d","status":"completed","modality":"image","billing":{"state":"settled","charged":0.12}}`, fixture.submissions)
+				return
+			}
 			_, _ = fmt.Fprintf(w, `{"id":"act_%d","status":"processing","modality":"image","billing":{"state":"pending"}}`, fixture.submissions)
 		case strings.HasSuffix(request.URL.Path, "/content"):
 			// The compatibility bridge reads the bytes itself, so it never offers the platform a redirect-following client.
@@ -430,6 +435,23 @@ func TestPlatformSeedreamEditsHonorPublishedReferenceLimit(t *testing.T) {
 	}
 	assert.Equal(t, 1, fixture.quotes)
 	assert.Equal(t, 1, fixture.submissions)
+}
+
+func TestPlatformImageImmediateResultSettlesOnceWithoutStatusRead(t *testing.T) {
+	fixture := newPlatformImageTest(t)
+	fixture.immediate = true
+	input := `{"model":"gpt-image-2","prompt":"A red square on white","size":"1024x1024","n":1}`
+	for range 2 {
+		status, _, body := fixture.generate(t, input, "fixture-immediate", "imagesalice")
+		require.Equal(t, http.StatusOK, status, string(body))
+		assert.Contains(t, string(body), base64.StdEncoding.EncodeToString(fixture.png))
+	}
+	assert.Equal(t, 1, fixture.submissions)
+	assert.Equal(t, 1, fixture.quotes)
+	assert.Zero(t, fixture.statusReads)
+	var user model.User
+	require.NoError(t, model.DB.First(&user, 7).Error)
+	assert.Equal(t, 60_000, user.UsedQuota)
 }
 
 func TestPlatformImagesCompatibilityGeneratesSixModelsAndSettlesOnce(t *testing.T) {

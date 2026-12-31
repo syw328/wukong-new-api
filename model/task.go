@@ -281,6 +281,16 @@ func (t *Task) LogStatus() string {
 	return string(t.Status)
 }
 
+func platformMediaUnknownSQL() string {
+	status := "CASE WHEN json_valid(data) THEN json_extract(data, '$.status') END"
+	if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
+		status = "data->>'status'"
+	} else if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
+		status = "JSON_UNQUOTE(JSON_EXTRACT(data, '$.status'))"
+	}
+	return "COALESCE(platform = 'platform-media' AND " + status + " = 'unknown', FALSE)"
+}
+
 func taskLogQuery(params SyncTaskQueryParams) *gorm.DB {
 	query := DB.Model(&Task{})
 	if params.Platform != "" {
@@ -302,13 +312,7 @@ func taskLogQuery(params SyncTaskQueryParams) *gorm.DB {
 	case "":
 		return query
 	case TaskStatusInProgress, TaskStatusUnknown:
-		status := "CASE WHEN json_valid(data) THEN json_extract(data, '$.status') END"
-		if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
-			status = "data->>'status'"
-		} else if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
-			status = "JSON_UNQUOTE(JSON_EXTRACT(data, '$.status'))"
-		}
-		unknown := "COALESCE(platform = 'platform-media' AND " + status + " = 'unknown', FALSE)"
+		unknown := platformMediaUnknownSQL()
 		if params.Status == TaskStatusUnknown {
 			return query.Where("(status = ? OR (status = ? AND "+unknown+"))", TaskStatusUnknown, TaskStatusInProgress)
 		}
@@ -376,11 +380,17 @@ func GetTimedOutUnfinishedTasks(cutoffUnix int64, limit int) []*Task {
 	return tasks
 }
 
+// Only background sweeps slow down for long-unchanged, unresolved platform receipts.
+// Explicit viewers still refresh immediately. Never defer billing recovery or a running generation.
+func dueSyncTasks(now time.Time) *gorm.DB {
+	return DB.Model(&Task{}).Where("(progress != ? AND status NOT IN ?) OR billing_pending = ?", "100%", []TaskStatus{TaskStatusFailure, TaskStatusSuccess}, true).
+		Where("billing_pending = ? OR NOT (status = ? AND COALESCE(submit_time,0) BETWEEN 1 AND ? AND COALESCE(updated_at,0) BETWEEN 1 AND ? AND last_polled_at BETWEEN ? AND ? AND "+platformMediaUnknownSQL()+")",
+			true, TaskStatusInProgress, now.Add(-24*time.Hour).Unix(), now.Add(-time.Hour).Unix(), now.Add(-15*time.Minute).UnixNano(), now.UnixNano())
+}
+
 func GetAllUnFinishSyncTasks(limit int) []*Task {
 	var tasks []*Task
-	var err error
-	// get all tasks progress is not 100%
-	err = DB.Where("(progress != ? AND status NOT IN ?) OR billing_pending = ?", "100%", []TaskStatus{TaskStatusFailure, TaskStatusSuccess}, true).Limit(limit).Order("last_polled_at, id").Find(&tasks).Error
+	err := dueSyncTasks(time.Now()).Limit(limit).Order("last_polled_at, id").Find(&tasks).Error
 	if err != nil {
 		return nil
 	}
@@ -407,9 +417,7 @@ func GetAllUnFinishSyncTasks(limit int) []*Task {
 // the scheduler skips creating a row entirely.
 func HasUnfinishedSyncTasks() bool {
 	var id int64
-	err := DB.Model(&Task{}).
-		Where("(progress != ? AND status NOT IN ?) OR billing_pending = ?", "100%", []TaskStatus{TaskStatusFailure, TaskStatusSuccess}, true).
-		Limit(1).
+	err := dueSyncTasks(time.Now()).Limit(1).
 		Pluck("id", &id).Error
 	return err == nil && id != 0
 }

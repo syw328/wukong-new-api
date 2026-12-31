@@ -1223,6 +1223,7 @@ func TestPlatformMediaPollingDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Raw(query).Scan(&version).Error)
 			t.Logf("database: %s", version)
 			t.Run("fair bounded polling", TestTaskPollingFairlyVisitsBeyondAnUnresolvedBatch)
+			t.Run("old platform receipts", TestPlatformMediaPollingDefersOnlyStaleUnknown)
 			t.Run("atomic refund", TestTaskRefundRollsBackAllAccountingWhenTokenWriteFails)
 			t.Run("durable terminal recovery", TestTaskPollingRecoversCommittedTerminalWithoutRepeatingGeneration)
 			t.Run("external log recovery", TestTaskSettlementExternalLogFailureDoesNotRepeatWalletChanges)
@@ -1233,6 +1234,40 @@ func TestPlatformMediaPollingDatabaseMatrix(t *testing.T) {
 			t.Run("concurrent stale results refund once", TestUpdateSunoTasksStalePollsRefundExactlyOnce)
 		})
 	}
+}
+
+func TestPlatformMediaPollingDefersOnlyStaleUnknown(t *testing.T) {
+	truncate(t)
+	now := time.Now()
+	task := makeTask(1, 1, 0, 0, BillingSourceWallet, 0)
+	task.Platform = "platform-media"
+	task.SetData(map[string]string{"status": "unknown"})
+	task.SubmitTime = now.Add(-48 * time.Hour).Unix()
+	task.UpdatedAt = task.SubmitTime
+	task.LastPolledAt = now.UnixNano()
+	require.NoError(t, model.DB.Create(task).Error)
+	require.False(t, model.HasUnfinishedSyncTasks())
+	require.Empty(t, model.GetAllUnFinishSyncTasks(10))
+	for i, mutate := range []func(*model.Task){
+		func(t *model.Task) { t.BillingPending = true },
+		func(t *model.Task) { t.UpdatedAt = now.Unix() },
+		func(t *model.Task) { t.SubmitTime = now.Unix() },
+		func(t *model.Task) { t.LastPolledAt = now.Add(-16 * time.Minute).UnixNano() },
+		func(t *model.Task) { t.Platform = "another" },
+		func(t *model.Task) { t.SetData(map[string]string{"status": "processing"}) },
+	} {
+		fresh := *task
+		fresh.ID = 0
+		fresh.TaskID = fmt.Sprintf("due-%d", i)
+		mutate(&fresh)
+		require.NoError(t, model.DB.Create(&fresh).Error)
+		require.True(t, model.HasUnfinishedSyncTasks(), fresh.TaskID)
+		due := model.GetAllUnFinishSyncTasks(10)
+		require.Len(t, due, 1)
+		require.Equal(t, fresh.ID, due[0].ID)
+		require.NoError(t, model.DB.Delete(&fresh).Error)
+	}
+	require.False(t, model.HasUnfinishedSyncTasks())
 }
 
 func TestTaskPollingFairlyVisitsBeyondAnUnresolvedBatch(t *testing.T) {

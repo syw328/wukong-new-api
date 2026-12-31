@@ -128,6 +128,7 @@ func PlatformImagesCompatibility(router http.Handler) gin.HandlerFunc {
 			bridge.fail(c, 503, "idempotency_unavailable", "Unable to read the original image request", "")
 			return
 		}
+		completed := false
 		format := "b64_json"
 		if input["response_format"] == "url" {
 			format = "url"
@@ -250,15 +251,22 @@ func PlatformImagesCompatibility(router http.Handler) gin.HandlerFunc {
 				return
 			}
 			var accepted struct {
-				ID string `json:"id"`
+				ID     string `json:"id"`
+				Status string `json:"status"`
 			}
 			if common.Unmarshal(created.body.Bytes(), &accepted) != nil || accepted.ID != taskID {
 				bridge.fail(c, 502, "image_submission_unknown", "Query the original task before submitting another image", taskID)
 				return
 			}
+			completed = accepted.Status == "completed"
 		}
 		c.Header("X-Task-Id", taskID)
 		c.Header("Location", "/v1/media/generations/"+taskID)
+		if completed {
+			bridge.result(c, taskID, format)
+			return
+		}
+		// A pending result needs the immediate viewer read to start fast tracking.
 		for {
 			status, err := bridge.call(http.MethodGet, "/v1/media/generations/"+taskID, nil, "", "", 1<<20)
 			if err != nil {

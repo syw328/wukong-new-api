@@ -17,10 +17,34 @@ import (
 	"github.com/QuantumNous/new-api/plugins"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/singleflight"
 )
 
 var platformPortalClient = &http.Client{Timeout: 90 * time.Second,
 	CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+
+// Only the site's public, anonymous catalog may share a read. Prices, quotes and
+// credentials stay per request. No entry survives completion or a site change.
+var catalogReads singleflight.Group
+
+type platformJSONReply struct {
+	header http.Header
+	status int
+	data   []byte
+}
+
+func readPublicCatalog(request *http.Request) <-chan singleflight.Result {
+	return catalogReads.DoChan(request.URL.String(), func() (any, error) {
+		// A canceled viewer must not cancel other viewers. The client timeout still bounds this read.
+		response, err := platformPortalClient.Do(request.Clone(context.WithoutCancel(request.Context())))
+		if err != nil {
+			return nil, err
+		}
+		defer response.Body.Close()
+		data, err := platformJSON(response)
+		return platformJSONReply{response.Header, response.StatusCode, data}, err
+	})
+}
 
 func proxyPlatformPortal(c *gin.Context, path string, accountPrice bool, mediaQuote bool) {
 	origin, ok := common.PlatformPortalOrigin(c.Request)
@@ -64,6 +88,23 @@ func proxyPlatformPortal(c *gin.Context, path string, accountPrice bool, mediaQu
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/json")
+	if path == "/api/developer/platform-catalog" && request.Method == http.MethodGet {
+		if err := request.Context().Err(); err != nil {
+			platformReadError(c, err)
+			return
+		}
+		select {
+		case <-request.Context().Done():
+			platformReadError(c, request.Context().Err())
+		case result := <-readPublicCatalog(request):
+			if result.Err != nil {
+				platformReadError(c, result.Err)
+				return
+			}
+			writePlatformJSON(c, result.Val.(platformJSONReply))
+		}
+		return
+	}
 	request.Header.Set("Idempotency-Key", c.GetHeader("Idempotency-Key"))
 	if (accountPrice && c.GetInt("id") > 0) || mediaQuote {
 		headers, identityErr := service.PlatformRelayIdentityHeaders(c.GetInt("id"))
@@ -132,23 +173,35 @@ func platformReadError(c *gin.Context, err error) {
 // status and rate-limit headers. A redirect or non-JSON body is refused so a
 // misrouted origin can neither send the caller elsewhere nor leak a page.
 func copyPlatformJSONResponse(c *gin.Context, response *http.Response) error {
-	data, err := io.ReadAll(io.LimitReader(response.Body, (8<<20)+1))
+	data, err := platformJSON(response)
 	if err != nil {
 		return err
 	}
+	writePlatformJSON(c, platformJSONReply{response.Header, response.StatusCode, data})
+	return nil
+}
+
+func platformJSON(response *http.Response) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(response.Body, (8<<20)+1))
+	if err != nil {
+		return nil, err
+	}
 	var payload map[string]any
 	if len(data) > 8<<20 || common.Unmarshal(data, &payload) != nil || response.StatusCode >= 300 && response.StatusCode < 400 {
-		return errors.New("invalid platform JSON response")
+		return nil, errors.New("invalid platform JSON response")
 	}
+	return data, nil
+}
+
+func writePlatformJSON(c *gin.Context, reply platformJSONReply) {
 	for _, name := range []string{"X-Token-Count-Source", "Retry-After", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"} {
-		if value := response.Header.Get(name); value != "" {
+		if value := reply.header.Get(name); value != "" {
 			c.Header(name, value)
 		}
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("Vary", "Cookie, Authorization, Host")
-	c.Data(response.StatusCode, "application/json; charset=utf-8", data)
-	return nil
+	c.Data(reply.status, "application/json; charset=utf-8", reply.data)
 }
 
 func GetPlatformCatalog(c *gin.Context) {

@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/singleflight"
 )
 
 func TestPlatformInsightsProxy(t *testing.T) {
@@ -168,4 +170,35 @@ func TestPriceReadCancellationAndDeadline(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPublicCatalogSharesOnlyOverlappingReadsOnOneOrigin(t *testing.T) {
+	var calls atomic.Int32
+	gate := make(chan struct{})
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		<-gate
+		_, _ = io.WriteString(w, `{"site":"a"}`)
+	}))
+	defer a.Close()
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"site":"b"}`)
+	}))
+	defer b.Close()
+	read := func(site string) <-chan singleflight.Result {
+		req, _ := http.NewRequest(http.MethodGet, site+"/api/developer/platform-catalog", nil)
+		return readPublicCatalog(req)
+	}
+	first, second, other := read(a.URL), read(a.URL), read(b.URL)
+	close(gate)
+	check := func(result singleflight.Result, want string) {
+		require.NoError(t, result.Err)
+		require.Equal(t, want, string(result.Val.(platformJSONReply).data))
+	}
+	check(<-first, `{"site":"a"}`)
+	check(<-second, `{"site":"a"}`)
+	check(<-other, `{"site":"b"}`)
+	require.EqualValues(t, 1, calls.Load())
+	check(<-read(a.URL), `{"site":"a"}`)
+	require.EqualValues(t, 2, calls.Load())
 }
