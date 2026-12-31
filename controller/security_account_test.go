@@ -11,8 +11,10 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/textproto"
 	"regexp"
 	"strings"
@@ -588,6 +590,44 @@ func TestSecurityAccountEncryptedLongPasswordLogin(t *testing.T) {
 	}
 	_, err = common.DecryptPassword(encrypted, "wrong-key-id")
 	assert.ErrorIs(t, err, common.ErrPasswordEncryptionInvalid)
+}
+
+func TestPortalEmailBrand(t *testing.T) {
+	user, identity := setupSecurityEnrollmentTest(t)
+	mailbox := newSecurityMailbox(t)
+	originalName, originalAddress := common.SystemName, system_setting.ServerAddress
+	common.SystemName, system_setting.ServerAddress = "代理站 API 开放平台", "https://tenant.example.com/api"
+	t.Cleanup(func() { common.SystemName, system_setting.ServerAddress = originalName, originalAddress })
+
+	const email = "brand@example.com"
+	defer common.DeleteKey(email, common.EmailVerificationPurpose)
+	defer common.DeleteKey(email, common.PasswordResetPurpose)
+	securityEnrollmentRequest("GET", "/api/verification?email="+email, "", "", identity, SendEmailVerification)
+	startSecurityEmailBinding(t, identity, email, service.VerificationMethodPassword)
+	require.NoError(t, service.NotifyAccountSecurityChange(email, "Password updated"))
+	require.NoError(t, model.DB.Model(user).Update("email", email).Error)
+	securityEnrollmentRequest("GET", "/api/reset_password?email="+email, "", "", identity, SendPasswordResetEmail)
+
+	mailbox.mutex.Lock()
+	defer mailbox.mutex.Unlock()
+	messages := mailbox.mail[email]
+	subjects := []string{"邮箱验证邮件", " — Confirm your email address", " — Account security notification", "密码重置"}
+	require.Equal(t, len(subjects), len(messages))
+	for i, raw := range messages {
+		msg, err := mail.ReadMessage(strings.NewReader(raw))
+		require.NoError(t, err)
+		from, err := mail.ParseAddress(msg.Header.Get("From"))
+		require.NoError(t, err)
+		assert.Equal(t, "AI聚合平台", from.Name)
+		assert.Equal(t, "sender@example.com", from.Address)
+		subject, err := new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject"))
+		require.NoError(t, err)
+		assert.Equal(t, "AI聚合平台"+subjects[i], subject)
+		assert.False(t, strings.Contains(raw, common.SystemName))
+	}
+	assert.True(t, strings.Contains(messages[0], "AI聚合平台邮箱验证"))
+	assert.True(t, strings.Contains(messages[3], "AI聚合平台密码重置"))
+	assert.True(t, strings.Contains(messages[3], "https://tenant.example.com/api/user/reset?email="+email))
 }
 
 func TestSecurityAccountEmailConfirmationAndAudit(t *testing.T) {
